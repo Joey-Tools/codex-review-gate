@@ -8,8 +8,11 @@ import { pathToFileURL } from "node:url";
 import {
   CODEX_V2_HASHLESS_CLEAN_RECOVERY_PROVENANCE,
   codexInlineParentReviewBodyHasClosedGrammar,
+  isCodexSecurityReviewBody,
   parseCodexIssueCommentArtifact,
   parseCodexReviewArtifact,
+  parseCodexSecurityIssueCommentArtifact,
+  parseCodexSecurityReviewArtifact,
   projectCodexBodyForGrammar,
 } from "../core.mjs";
 
@@ -1251,18 +1254,46 @@ function v2ReportNextAction(report, context = {}) {
       : "";
     return `Do not retry begin-review${target}; after the current verifier run settles, post exactly one fresh unedited ordinary @codex review after the latest base epoch, wait for a trusted unedited exact-head clean, then reconcile.`;
   }
+  const target = Number.isSafeInteger(Number(context.prNumber)) &&
+    Number(context.prNumber) > 0
+    ? ` on PR #${context.prNumber}`
+    : "";
+  const securityOnlyBlocker = !context.verifierRunId && (
+    context.securityReviewBlocker?.codeReviewPassed === true ||
+    /^Codex Security Review evidence is invalid or incomplete:/u.test(report.reason)
+  );
+  const securityAlsoBlocking = !context.verifierRunId && !securityOnlyBlocker && (
+    context.securityReviewBlocker?.codeReviewPassed === false ||
+    report.reason.includes("; Codex Security Review blocker:")
+  );
+  const securityEdited = context.securityReviewBlocker?.hasEditedArtifact === true ||
+    /Edited Codex Security Review/u.test(report.reason);
+  const securityUnrecoverable = context.securityReviewBlocker?.hasUnrecoverableArtifact === true ||
+    securityEdited ||
+    report.requiresReplacementPr === true ||
+    /invalid Bot\/App provenance/u.test(report.reason);
   const reviewThreads = report.reviewThreads;
-  const primaryAction = context.verifierRunId
-    ? `Wait for verifier run ${context.verifierRunId} attempt ` +
+  let primaryAction;
+  if (context.verifierRunId) {
+    primaryAction = `Wait for verifier run ${context.verifierRunId} attempt ` +
       `${context.verifierRunAttempt} to complete, then require its exact ` +
-      `${V2_REQUIRED_CHECK_NAME} result to be healthy/success before merge.`
-    : recoveryInstruction(
-        report.recoveryCode,
-        context.prNumber,
-        report.retrySafe,
-        report.requiresReplacementPr,
-        context.headCleanRecoveryAction,
-      );
+      `${V2_REQUIRED_CHECK_NAME} result to be healthy/success before merge.`;
+  } else if (securityOnlyBlocker) {
+    primaryAction = securityUnrecoverable
+      ? `Codex Security Review is blocking${target} (Code Review is evaluated separately; ${securityEdited ? "an official Security Review comment was edited and its prior body history is unobservable" : "a Codex Security Review artifact has unrecoverable provenance or ordering history"}). Inspect the flagged Codex Security Review history${target}; because this Security Review blocker cannot be cleared in place, open a replacement PR with clean unedited reviews, then reconcile.`
+      : `Codex Security Review is blocking${target} (Code Review is evaluated separately; Security Review is optional when absent, but invalid or non-clean Security Review artifacts still block until superseded). Inspect the flagged Codex Security Review comment or review${target}, resolve any security findings, and obtain a fresh unedited clean Codex Security Review receipt for the exact current head (for example via @codex security review or a new commit), then reconcile.`;
+  } else {
+    primaryAction = recoveryInstruction(
+      report.recoveryCode,
+      context.prNumber,
+      report.retrySafe,
+      report.requiresReplacementPr,
+      context.headCleanRecoveryAction,
+    );
+    if (securityAlsoBlocking) {
+      primaryAction = `${primaryAction} Also address the separate Codex Security Review blocker${target}: ${securityUnrecoverable ? "an edited or invalid-provenance Security Review artifact cannot be cleared in place and requires a replacement PR" : "inspect the flagged Security Review comment or review, resolve any security findings, and obtain a fresh unedited clean Security Review receipt for the exact current head"} before reconciling.`;
+    }
+  }
 
   if (reviewThreads.status === "complete" && reviewThreads.unresolved > 0) {
     const target = Number.isSafeInteger(Number(context.prNumber)) &&
@@ -4270,6 +4301,7 @@ async function publishV2SnapshotDecision(client, config, context, snapshot, comp
   context.issueComments = snapshot.issueComments;
   const decision = snapshot.decision;
   context.headCleanRecoveryAction = decision.headCleanRecoveryAction ?? null;
+  context.securityReviewBlocker = decision.securityReviewBlocker ?? null;
   const report = buildV2GateReport({
     executionHealth: "healthy",
     gateOutcome: decision.gateOutcome,
@@ -5484,15 +5516,20 @@ async function loadV2DecisionCarriers(
     headCleanRecovery: effectiveRequestAuthority.headCleanRecovery,
     verifierRunCreatedMs: config.verifierRunCreatedMs,
   };
-  let decisionEvidence = reduceV2Evidence(decisionInputs);
+  let codeDecisionEvidence = reduceV2Evidence(decisionInputs);
+  const securityEvidence = reduceV2SecurityReviewEvidence({
+    securityArtifacts: providerEvidence.securityArtifacts,
+    securityErrors: providerEvidence.securityErrors,
+    headSha,
+    baseEpoch,
+  });
   // An optional new basis must never downgrade independently valid legacy
   // evidence or require its additional API reads for an existing pass.
   if (
-    decisionEvidence.decision.gateOutcome !== "success" &&
+    codeDecisionEvidence.decision.gateOutcome !== "success" &&
+    securityEvidence.status !== "blocked" &&
     providerEvidence.errors.length === 0 &&
-    providerEvidence.opaqueTopLevelProviderActivities.every((activity) =>
-      activity.cleanSecurityReceipt === true
-    ) &&
+    providerEvidence.opaqueTopLevelProviderActivities.length === 0 &&
     deletedCommentEvents.length === 0 &&
     !providerEvidence.artifacts.some((artifact) =>
       artifact.orderingError || artifact.resolutionError || artifact.edited === true ||
@@ -5520,9 +5557,13 @@ async function loadV2DecisionCarriers(
         nativeCompletedAt: completedAt,
         htmlUrl: nativeCompletion.comment.html_url,
       });
-      decisionEvidence = reduceV2Evidence(decisionInputs);
+      codeDecisionEvidence = reduceV2Evidence(decisionInputs);
     }
   }
+  const decisionEvidence = aggregateV2ReviewLaneDecisions(
+    codeDecisionEvidence,
+    securityEvidence,
+  );
   const carrierPayload = {
     headSha,
     baseSha,
@@ -8587,16 +8628,23 @@ async function collectV2ProviderEvidence(
   diagnosticSummaryIds = new Set(),
 ) {
   const artifacts = [];
+  const securityArtifacts = [];
   const opaqueTopLevelProviderActivities = [];
   const errors = [];
+  const securityErrors = [];
   for (const comment of issueComments) {
     if (isV2KnownOfficialSummary(comment)) continue;
     if (!hasAnyV2ProviderIdentitySignal(comment)) continue;
     const revisionAt = v2IssueCommentRevisionAt(comment);
+    const securityBody = isCodexSecurityReviewBody(comment?.body, {
+      allowKnownReceiptEnvelope: true,
+      allowBoundaryComments: true,
+    });
     if (!hasExactProviderIdentity(comment)) {
-      errors.push({
-        message:
-          `Codex issue comment ${comment.id || "<unknown>"} has invalid Bot/App provenance`,
+      const provenanceError = {
+        message: securityBody
+          ? `Codex Security Review issue comment ${comment.id || "<unknown>"} has invalid Bot/App provenance`
+          : `Codex issue comment ${comment.id || "<unknown>"} has invalid Bot/App provenance`,
         createdAt: revisionAt,
         activity: {
           source: "issue-comment",
@@ -8605,13 +8653,39 @@ async function collectV2ProviderEvidence(
           revisionAt,
           activityKind: "invalid-provider-provenance",
         },
-      });
+      };
+      if (securityBody) {
+        securityErrors.push(provenanceError);
+      } else {
+        errors.push(provenanceError);
+      }
       continue;
     }
     const observedEdit = hasV2ObservedIssueCommentEdit(comment);
     const providerComment = observedEdit
       ? { ...comment, updated_at: revisionAt }
       : comment;
+    if (securityBody) {
+      const securityArtifact = parseCodexSecurityIssueCommentArtifact(providerComment, {
+        botLogins: EXACT_CODEX_LOGINS,
+        allowShortCommitRefs: true,
+        allowKnownReceiptEnvelope: true,
+        allowBoundaryComments: true,
+      });
+      if (securityArtifact) {
+        securityArtifact.htmlUrl = comment.html_url;
+        if (observedEdit) {
+          securityArtifact.edited = true;
+          securityArtifact.carrierUpdatedAt = revisionAt;
+          securityArtifact.revisionAt = revisionAt;
+          securityArtifact.kind = "malformed";
+          securityArtifact.reason =
+            `Edited Codex Security Review issue comment ${comment.id} has unobservable prior body history`;
+        }
+        securityArtifacts.push(securityArtifact);
+      }
+      continue;
+    }
     const artifact = parseCodexIssueCommentArtifact(providerComment, {
       owner: config.owner,
       repo: config.repo,
@@ -8680,16 +8754,21 @@ async function collectV2ProviderEvidence(
         id: String(comment.id),
         carrierCreatedAt: comment.created_at,
         revisionAt,
-        cleanSecurityReceipt: isV2KnownCleanSecurityReceipt(comment.body),
       });
     }
   }
   for (const review of reviews) {
     if (!hasAnyV2ProviderIdentitySignal(review)) continue;
+    const securityBody = isCodexSecurityReviewBody(review?.body, {
+      allowKnownReceiptEnvelope: true,
+      allowBoundaryComments: true,
+    });
     if (!hasExactProviderIdentity(review, { allowMissingApp: true })) {
       const revisionAt = review.submitted_at || review.created_at;
-      errors.push({
-        message: `Codex review ${review.id || "<unknown>"} has invalid Bot/App provenance`,
+      const provenanceError = {
+        message: securityBody
+          ? `Codex Security Review pull-request review ${review.id || "<unknown>"} has invalid Bot/App provenance`
+          : `Codex review ${review.id || "<unknown>"} has invalid Bot/App provenance`,
         createdAt: revisionAt,
         headSha: FULL_SHA.test(String(review.commit_id || ""))
           ? review.commit_id.toLowerCase()
@@ -8701,7 +8780,12 @@ async function collectV2ProviderEvidence(
           revisionAt,
           activityKind: "invalid-provider-provenance",
         },
-      });
+      };
+      if (securityBody) {
+        securityErrors.push(provenanceError);
+      } else {
+        errors.push(provenanceError);
+      }
       continue;
     }
     // GitHub exposes PENDING reviews as unsubmitted drafts. Keep their identity
@@ -8717,6 +8801,18 @@ async function collectV2ProviderEvidence(
         auditOnly: true,
         reason: "Codex pull-request review is still pending",
       });
+      continue;
+    }
+    if (securityBody) {
+      const securityArtifact = parseCodexSecurityReviewArtifact(review, {
+        botLogins: EXACT_CODEX_LOGINS,
+        allowShortCommitRefs: true,
+        allowKnownReceiptEnvelope: true,
+        allowBoundaryComments: true,
+      });
+      if (securityArtifact) {
+        securityArtifacts.push(securityArtifact);
+      }
       continue;
     }
     if (codexInlineParentReviewBodyHasClosedGrammar(review, {
@@ -8755,10 +8851,27 @@ async function collectV2ProviderEvidence(
   }
 
   const commitResolutions = {};
-  const shortRefs = [...new Set(artifacts
-    .flatMap((artifact) => artifactCommitReferences(artifact))
-    .filter((ref) => typeof ref === "string" && ref.length < 40))]
-    .sort();
+  const needsSecuritySupersessionResolution = securityArtifacts.some((artifact) =>
+    artifact.kind === "malformed" && artifact.edited !== true && !artifact.orderingError
+  );
+  const securitySupersessionShortRefs = needsSecuritySupersessionResolution
+    ? securityArtifacts
+      .filter((artifact) =>
+        artifact.kind === "clean" &&
+        artifact.edited !== true &&
+        !artifact.orderingError &&
+        typeof artifact.commitRef === "string" &&
+        artifact.commitRef.length < 40 &&
+        headSha.startsWith(artifact.commitRef.toLowerCase())
+      )
+      .map((artifact) => artifact.commitRef.toLowerCase())
+    : [];
+  const shortRefs = [...new Set([
+    ...artifacts
+      .flatMap((artifact) => artifactCommitReferences(artifact))
+      .filter((ref) => typeof ref === "string" && ref.length < 40),
+    ...securitySupersessionShortRefs,
+  ])].sort();
   for (const ref of shortRefs) {
     try {
       const { data } = await client.request(
@@ -8822,9 +8935,22 @@ async function collectV2ProviderEvidence(
       delete artifact.resolvedHeadSha;
     }
   }
+  for (const artifact of securityArtifacts) {
+    if (artifact.kind !== "clean" || typeof artifact.commitRef !== "string") continue;
+    const ref = artifact.commitRef.toLowerCase();
+    if (FULL_SHA.test(ref)) {
+      artifact.resolvedHeadSha = ref;
+    } else if (commitResolutions[ref]?.sha) {
+      artifact.resolvedHeadSha = commitResolutions[ref].sha.toLowerCase();
+    } else if (commitResolutions[ref]?.error) {
+      artifact.resolutionError = commitResolutions[ref].error;
+    }
+  }
   return {
     artifacts,
+    securityArtifacts,
     errors,
+    securityErrors,
     opaqueTopLevelProviderActivities,
     commitResolutions,
   };
@@ -10736,34 +10862,161 @@ function isV2OfficialPullRequestReviewSummary(comment) {
     hasV2OfficialSummaryMarkerBody(comment?.body);
 }
 
-function isV2KnownCleanSecurityReceipt(body) {
-  // Called only for an unedited official Bot/App comment. This exact receipt
-  // is neutral for native Code Review evidence, never positive on its own.
-  const footer = [
-    "<details> <summary>ℹ️ About Codex security reviews in GitHub</summary>",
-    "<br/>",
-    "",
-    "This is an experimental Codex feature. Security reviews are triggered when:",
-    '- You comment "@codex security review"',
-    '- A regular code review gets triggered (for example, "@codex review" or when a PR is opened), and you’re opted in so security review runs alongside code review',
-    "",
-    "Once complete, Codex will leave suggestions, or a comment if no findings are found.",
-    "",
-    "",
-    "</details>",
-  ].join("\n");
-  const normalized = body.replaceAll("\r\n", "\n").trimEnd();
-  const suffix = `\n\n${footer}`;
-  if (!normalized.endsWith(suffix)) return false;
-  const lines = normalized.slice(0, -suffix.length).split("\n");
-  return lines.length === 11 &&
-    lines[0] === "<!-- codex-review-receipt:v1 -->" &&
-    lines[2] === "### 🛡️ Codex Security Review · _Automatically triggered_" &&
-    lines[4] === "Security review completed. No security issues were found in this pull request." &&
-    /^\*\*Reviewed commit:\*\* `[0-9a-f]{7,40}`$/u.test(lines[6]) &&
-    /^\[View security finding report\]\(https:\/\/chatgpt\.com\/codex\/cloud\/tasks\/task_[a-zA-Z0-9_]+\)$/u.test(lines[8]) &&
-    lines[10] === "_Only the user who started this review can view the report in Codex._" &&
-    [1, 3, 5, 7, 9].every((index) => lines[index] === "");
+function reduceV2SecurityReviewEvidence({
+  securityArtifacts = [],
+  securityErrors = [],
+  headSha = "",
+  baseEpoch = null,
+} = {}) {
+  // Security Review is an optional lane evaluated with its own closed
+  // templates. Its absence never blocks, and its clean/inline-parent artifacts
+  // never satisfy the required Code Review lane on their own. An unedited
+  // malformed/non-clean Security Review artifact can be superseded only by a
+  // strictly newer unedited official clean Security Review receipt whose
+  // commit resolves unambiguously to the exact current head (and after any
+  // observed base retarget epoch). Edited comments and provenance/ordering
+  // errors are never superseded.
+  const normalizedHeadSha = String(headSha || "").toLowerCase();
+  const artifacts = securityArtifacts ?? [];
+  const errors = (securityErrors ?? []).map(normalizeV2EvidenceError);
+  if (artifacts.length === 0 && errors.length === 0) {
+    return {
+      status: "absent",
+      blockingErrors: [],
+      indeterminate: 0,
+      hasEditedArtifact: false,
+      hasUnrecoverableError: false,
+      currentHeadClean: null,
+      inlineParentCount: 0,
+    };
+  }
+  const hasBaseEpoch = baseEpoch?.event !== null && baseEpoch?.event !== undefined;
+  const baseEpochMs = hasBaseEpoch &&
+    isCanonicalUtcTimestamp(baseEpoch.event.createdAt)
+    ? Date.parse(baseEpoch.event.createdAt)
+    : null;
+  const persistentErrors = errors.map((error) => error.message);
+  const recoverableErrors = [];
+  let hasEditedArtifact = false;
+  let currentHeadClean = null;
+  let latestCurrentHeadCleanMs = null;
+  let inlineParentCount = 0;
+
+  for (const artifact of artifacts) {
+    if (artifact.edited === true) {
+      hasEditedArtifact = true;
+      persistentErrors.push(
+        artifact.reason ||
+          `Edited Codex Security Review ${artifact.source} ${artifact.id} has unobservable prior body history`,
+      );
+      continue;
+    }
+    if (artifact.orderingError) {
+      persistentErrors.push(artifact.orderingError);
+      continue;
+    }
+    if (artifact.kind === "malformed") {
+      const createdMs = isCanonicalUtcTimestamp(artifact.createdAt)
+        ? Date.parse(artifact.createdAt)
+        : Number.NaN;
+      const message = artifact.reason ||
+        `Codex Security Review ${artifact.source}:${artifact.id} has invalid format`;
+      if (Number.isFinite(createdMs)) {
+        recoverableErrors.push({ message, createdMs });
+      } else {
+        persistentErrors.push(message);
+      }
+      continue;
+    }
+    if (artifact.kind === "inline-parent") {
+      inlineParentCount += 1;
+      continue;
+    }
+    if (artifact.kind === "clean") {
+      const createdMs = isCanonicalUtcTimestamp(artifact.createdAt)
+        ? Date.parse(artifact.createdAt)
+        : Number.NaN;
+      const resolvedHeadSha = String(artifact.resolvedHeadSha || "").toLowerCase();
+      if (
+        !artifact.resolutionError &&
+        FULL_SHA.test(normalizedHeadSha) &&
+        resolvedHeadSha === normalizedHeadSha &&
+        Number.isFinite(createdMs) &&
+        (!hasBaseEpoch || (baseEpochMs !== null && createdMs > baseEpochMs))
+      ) {
+        if (latestCurrentHeadCleanMs === null || createdMs > latestCurrentHeadCleanMs) {
+          latestCurrentHeadCleanMs = createdMs;
+          currentHeadClean = artifact;
+        }
+      }
+      continue;
+    }
+    persistentErrors.push(
+      `Unrecognized Codex Security Review artifact kind for ${artifact.source}:${artifact.id}`,
+    );
+  }
+
+  const unrecoveredErrors = recoverableErrors
+    .filter((item) =>
+      latestCurrentHeadCleanMs === null || latestCurrentHeadCleanMs <= item.createdMs
+    )
+    .map((item) => item.message);
+  const blockingErrors = [...persistentErrors, ...unrecoveredErrors];
+  return {
+    status: blockingErrors.length > 0 ? "blocked" : "pass",
+    blockingErrors,
+    indeterminate: blockingErrors.length,
+    hasEditedArtifact,
+    hasUnrecoverableError: persistentErrors.length > 0,
+    currentHeadClean,
+    inlineParentCount,
+  };
+}
+
+function aggregateV2ReviewLaneDecisions(codeDecisionEvidence, securityEvidence) {
+  if (!securityEvidence || securityEvidence.status !== "blocked") {
+    return codeDecisionEvidence;
+  }
+  const firstSecurityError = oneLine(
+    securityEvidence.blockingErrors[0],
+    "invalid Codex Security Review evidence",
+  );
+  const counts = {
+    ...codeDecisionEvidence.counts,
+    indeterminate: Number.isSafeInteger(codeDecisionEvidence.counts?.indeterminate)
+      ? codeDecisionEvidence.counts.indeterminate + securityEvidence.indeterminate
+      : securityEvidence.indeterminate,
+  };
+  if (codeDecisionEvidence.decision.gateOutcome === "success") {
+    return {
+      ...codeDecisionEvidence,
+      counts,
+      decision: {
+        gateOutcome: "pending",
+        reason: `Codex Security Review evidence is invalid or incomplete: ${firstSecurityError}`,
+        recoveryCode: "request_clean_generation",
+        requiresReplacementPr: securityEvidence.hasUnrecoverableError === true,
+        securityReviewBlocker: {
+          codeReviewPassed: true,
+          hasEditedArtifact: securityEvidence.hasEditedArtifact === true,
+          hasUnrecoverableArtifact: securityEvidence.hasUnrecoverableError === true,
+        },
+      },
+    };
+  }
+  return {
+    ...codeDecisionEvidence,
+    counts,
+    decision: {
+      ...codeDecisionEvidence.decision,
+      reason: `${codeDecisionEvidence.decision.reason}; Codex Security Review blocker: ${firstSecurityError}`,
+      securityReviewBlocker: {
+        codeReviewPassed: false,
+        hasEditedArtifact: securityEvidence.hasEditedArtifact === true,
+        hasUnrecoverableArtifact: securityEvidence.hasUnrecoverableError === true,
+      },
+    },
+  };
 }
 
 function selectV2NativeReviewCompletion(comments, headSha, baseEpoch, { timed = false } = {}) {

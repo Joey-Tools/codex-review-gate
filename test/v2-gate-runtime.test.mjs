@@ -12828,6 +12828,212 @@ test("PR-body thumbs-up corroborates a timed code review beside a clean Security
   }
 });
 
+function securityInlineParentReview(commitId = OLD_HEAD, overrides = {}) {
+  return {
+    id: 398,
+    state: "COMMENTED",
+    commit_id: commitId,
+    submitted_at: "2026-08-25T07:55:00Z",
+    created_at: "2026-08-25T07:55:00Z",
+    html_url: `https://github.com/${REPOSITORY}/pull/${PR}#pullrequestreview-398`,
+    user: CODEX_BOT,
+    body: [
+      "<!-- codex-review-receipt:v1 -->",
+      "",
+      "",
+      "### 🛡️ Codex Security Review · _Automatically triggered_",
+      "",
+      "Here are some automated security review suggestions for this pull request.",
+      "",
+      `**Reviewed commit:** \`${commitId.slice(0, 10)}\``,
+      "    ",
+      "",
+      "<details> <summary>ℹ️ About Codex security reviews in GitHub</summary>",
+      "<br/>",
+      "",
+      "This is an experimental Codex feature. Security reviews are triggered when:",
+      '- You comment "@codex security review"',
+      '- A regular code review gets triggered (for example, "@codex review" or when a PR is opened), and you’re opted in so security review runs alongside code review',
+      "",
+      "Once complete, Codex will leave suggestions, or a comment if no findings are found.",
+      "",
+      "",
+      "</details>",
+    ].join("\n"),
+    ...overrides,
+  };
+}
+
+test("optional Security Review inline-parent reviews and trailing clean receipts aggregate cleanly with Code Review", async (context) => {
+  const priorOrdinary = ordinaryRequest({
+    id: 101,
+    created_at: "2026-08-25T07:50:00Z",
+    updated_at: "2026-08-25T07:50:00Z",
+  });
+  const canonical = workflowRequest({
+    id: 102,
+    created_at: "2026-08-25T08:01:00Z",
+    updated_at: "2026-08-25T08:01:00Z",
+  });
+  const codeClean = cleanIssueComment(HEAD.slice(0, 10), {
+    id: 202,
+    created_at: "2026-08-25T08:02:00Z",
+    updated_at: "2026-08-25T08:02:00Z",
+  });
+  const trailingSecurityClean = cleanSecurityReviewReceipt({
+    id: 203,
+    created_at: "2026-08-25T08:03:00Z",
+    updated_at: "2026-08-25T08:03:00Z",
+    body: cleanSecurityReviewReceipt().body.replace(OLD_HEAD.slice(0, 10), HEAD.slice(0, 10)),
+  });
+
+  // Exact PR #282 shape: historical Security Review inline-parent reviews plus a
+  // clean Security Review arriving after the current-head Code Review clean.
+  const pr282GitHub = createGitHubMock({
+    issueComments: [priorOrdinary, canonical, codeClean, trailingSecurityClean],
+    reviews: [
+      securityInlineParentReview(OLD_HEAD, { id: 398, submitted_at: "2026-08-25T07:40:00Z" }),
+      securityInlineParentReview(OLD_HEAD, { id: 399, submitted_at: "2026-08-25T07:55:00Z" }),
+    ],
+  });
+  const { result: pr282Result } = await runGate(
+    runtimeEnvironment(context, { suffix: "pr282-security-inline-and-trailing-clean" }),
+    pr282GitHub,
+  );
+  assert.equal(pr282Result.exitCode, 0, pr282Result.report.reason);
+  assert.equal(pr282Result.report.gateOutcome, "success", pr282Result.report.reason);
+  assert.equal(pr282Result.report.counts.indeterminate, 0);
+
+  // Absent Security Review never blocks Code Review.
+  const noSecurityGitHub = createGitHubMock({
+    issueComments: [canonical, codeClean],
+  });
+  const { result: noSecurityResult } = await runGate(
+    runtimeEnvironment(context, { suffix: "security-absent-optional" }),
+    noSecurityGitHub,
+  );
+  assert.equal(noSecurityResult.report.gateOutcome, "success", noSecurityResult.report.reason);
+
+  // Security Review alone (inline-parent or clean on current HEAD) never satisfies Code Review.
+  const securityOnlyGitHub = createGitHubMock({
+    issueComments: [canonical, trailingSecurityClean],
+    reviews: [securityInlineParentReview(HEAD, { id: 400, submitted_at: "2026-08-25T08:02:30Z" })],
+  });
+  const { result: securityOnlyResult } = await runGate(
+    runtimeEnvironment(context, { suffix: "security-alone-never-passes-code-review" }),
+    securityOnlyGitHub,
+  );
+  assert.equal(securityOnlyResult.report.gateOutcome, "pending", securityOnlyResult.report.reason);
+});
+
+test("Security Review blockers identify the Security Review lane in reason and unblock guidance", async (context) => {
+  const canonical = workflowRequest({
+    id: 102,
+    created_at: "2026-08-25T08:01:00Z",
+    updated_at: "2026-08-25T08:01:00Z",
+  });
+  const codeClean = cleanIssueComment(HEAD, {
+    id: 202,
+    created_at: "2026-08-25T08:02:00Z",
+    updated_at: "2026-08-25T08:02:00Z",
+  });
+
+  // Code Review passed, but a Security Review PR review is malformed -> explicit Security Review unblock guidance.
+  const malformedSecurityReview = securityInlineParentReview(OLD_HEAD, {
+    id: 401,
+    body: `${securityInlineParentReview(OLD_HEAD).body}\nUnexpected extra payload.`,
+  });
+  const securityOnlyBlockerEnv = runtimeEnvironment(context, { suffix: "security-review-blocker-guidance" });
+  const { result: secBlocker } = await runGate(
+    securityOnlyBlockerEnv,
+    createGitHubMock({
+      issueComments: [canonical, codeClean],
+      reviews: [malformedSecurityReview],
+    }),
+  );
+  assert.equal(secBlocker.report.gateOutcome, "pending");
+  assert.equal(secBlocker.report.counts.indeterminate, 1);
+  assert.match(secBlocker.report.reason, /^Codex Security Review evidence is invalid or incomplete:/u);
+  assert.match(secBlocker.nextAction, new RegExp(`Codex Security Review is blocking on PR #${PR}`, "u"));
+  assert.match(secBlocker.nextAction, /@codex security review/u);
+  const summaryText = readFileSync(securityOnlyBlockerEnv.GITHUB_STEP_SUMMARY, "utf8");
+  assert.match(summaryText, new RegExp(`Steps to unblock: Codex Security Review is blocking on PR \\\\#${PR}`, "u"));
+
+  // Code Review passed, but an official Security Review comment was edited -> explicit edited Security Review guidance.
+  const editedSecurityComment = cleanSecurityReviewReceipt({
+    id: 204,
+    created_at: "2026-08-25T08:02:30Z",
+    updated_at: "2026-08-25T08:05:00Z",
+  });
+  const { result: editedSecBlocker } = await runGate(
+    runtimeEnvironment(context, { suffix: "edited-security-comment-guidance" }),
+    createGitHubMock({
+      issueComments: [canonical, codeClean, editedSecurityComment],
+    }),
+  );
+  assert.equal(editedSecBlocker.report.gateOutcome, "pending");
+  assert.match(editedSecBlocker.report.reason, /Edited Codex Security Review issue comment/u);
+  assert.match(editedSecBlocker.nextAction, new RegExp(`Codex Security Review is blocking on PR #${PR}.*edited`, "iu"));
+
+  // Both Code Review and Security Review blocked -> unblock guidance names both.
+  const { result: dualBlocker } = await runGate(
+    runtimeEnvironment(context, { suffix: "both-lanes-blocked-guidance" }),
+    createGitHubMock({
+      issueComments: [canonical],
+      reviews: [malformedSecurityReview],
+    }),
+  );
+  assert.equal(dualBlocker.report.gateOutcome, "pending");
+  assert.match(dualBlocker.report.reason, /Codex Security Review blocker:/u);
+  assert.match(dualBlocker.nextAction, new RegExp(`separate Codex Security Review blocker on PR #${PR}`, "u"));
+
+  // A strictly newer unedited exact-head clean Security Review receipt supersedes an
+  // unedited historical malformed Security Review artifact once its commit resolves to HEAD.
+  const newerHeadSecurityClean = cleanSecurityReviewReceipt({
+    id: 205,
+    created_at: "2026-08-25T08:03:00Z",
+    updated_at: "2026-08-25T08:03:00Z",
+    body: cleanSecurityReviewReceipt().body.replace(OLD_HEAD.slice(0, 10), HEAD.slice(0, 10)),
+  });
+  const supersededGitHub = createGitHubMock({
+    issueComments: [canonical, codeClean, newerHeadSecurityClean],
+    reviews: [malformedSecurityReview],
+  });
+  const { result: superseded } = await runGate(
+    runtimeEnvironment(context, { suffix: "security-malformed-superseded-by-head-clean" }),
+    supersededGitHub,
+  );
+  assert.equal(superseded.report.gateOutcome, "success", superseded.report.reason);
+  assert.equal(superseded.report.counts.indeterminate, 0);
+  assert.ok(
+    supersededGitHub.calls.some(({ path }) => path.endsWith(`/commits/${HEAD.slice(0, 10)}`)),
+    "short SHA on superseding Security Review clean must resolve via GitHub commits API",
+  );
+
+  // Ambiguous short SHA on the clean Security Review receipt must not supersede.
+  const { result: ambiguousSuper } = await runGate(
+    runtimeEnvironment(context, { suffix: "security-malformed-ambiguous-clean-ref" }),
+    createGitHubMock({
+      issueComments: [canonical, codeClean, newerHeadSecurityClean],
+      reviews: [malformedSecurityReview],
+      commitResolution: () => ({ status: 422, message: "ambiguous short ref" }),
+    }),
+  );
+  assert.equal(ambiguousSuper.report.gateOutcome, "pending");
+
+  // Edited Security Review comment is never superseded even by a newer exact-head clean,
+  // and guidance explicitly requires a replacement PR.
+  const { result: editedNotSuperseded } = await runGate(
+    runtimeEnvironment(context, { suffix: "security-edited-never-superseded" }),
+    createGitHubMock({
+      issueComments: [canonical, codeClean, editedSecurityComment, newerHeadSecurityClean],
+    }),
+  );
+  assert.equal(editedNotSuperseded.report.gateOutcome, "pending");
+  assert.equal(editedNotSuperseded.report.requiresReplacementPr, true);
+  assert.match(editedNotSuperseded.nextAction, /replacement PR/u);
+});
+
 test("an independent post-retarget clean never depends on reading PR reactions", async (context) => {
   const github = createGitHubMock({
     issueComments: [timedNativeReviewComment(), cleanIssueComment(HEAD, {

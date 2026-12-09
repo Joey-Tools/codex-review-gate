@@ -570,10 +570,14 @@ same-time or newer official eyes reaction. The full SHA and both no-findings
 flags still come from the machine frame. The completion timestamp and exact
 reaction are checked again in the stable snapshots. A later aggregate edit,
 a human thumbs-up, or the Security Review row cannot supply this proof.
-An exact, unedited official Security Review no-findings receipt can coexist
-with native Code Review evidence. It cannot pass Code Review by itself.
-Edited receipts, security findings, and unknown provider bodies remain subject
-to the existing evidence guards.
+Codex Code Review and optional Codex Security Review artifacts are parsed with
+separate closed templates and aggregated into the final gate outcome: absent
+Security Reviews never block, exact unedited Security Review no-findings
+receipts and closed inline-parent Security Review wrappers pass the optional
+Security Review lane without satisfying Code Review on their own (inline
+security threads remain enforced by GitHub's required conversation-resolution
+rule), and edited, malformed, or non-clean Security Review artifacts block with
+explicit Security Review unblock guidance.
 The time floor does not attest review coverage of a particular base SHA.
 GitHub's separate conversation-resolution requirement remains in force.
 

@@ -853,6 +853,307 @@ export function codexInlineParentReviewBodyHasClosedGrammar(
   );
 }
 
+const CODEX_SECURITY_REVIEW_HEADINGS = new Set([
+  "### 🛡️ Codex Security Review · _Automatically triggered_",
+  "### 🛡️ Codex Security Review",
+]);
+const CODEX_SECURITY_REVIEW_CLEAN_LEAD =
+  "Security review completed. No security issues were found in this pull request.";
+const CODEX_SECURITY_REVIEW_INLINE_PARENT_LEAD =
+  "Here are some automated security review suggestions for this pull request.";
+const CODEX_SECURITY_REVIEW_REPORT_LINK_PATTERN =
+  /^\[View security finding report\]\(https:\/\/chatgpt\.com\/codex\/cloud\/tasks\/task_[a-zA-Z0-9_]+\)$/u;
+const CODEX_SECURITY_REVIEW_REPORT_NOTICE =
+  "_Only the user who started this review can view the report in Codex._";
+
+function projectCodexTemplateBody(
+  rawBody,
+  {
+    allowKnownReceiptEnvelope = false,
+    allowBoundaryComments = false,
+  } = {},
+) {
+  const normalizedBody = normalizeCodexCommentBody(rawBody, {
+    trim: allowBoundaryComments !== true,
+  });
+  const receiptBody = allowKnownReceiptEnvelope === true
+    ? unwrapKnownCodexReviewReceiptEnvelope(normalizedBody)
+    : normalizedBody;
+  const receiptEnvelopeWasUnwrapped =
+    allowKnownReceiptEnvelope === true && receiptBody !== normalizedBody;
+  const body = allowBoundaryComments === true
+    ? stripBoundaryHtmlComments(receiptBody)
+    : receiptBody;
+  return { body, receiptEnvelopeWasUnwrapped };
+}
+
+export function isCodexSecurityReviewBody(
+  rawBody,
+  {
+    allowKnownReceiptEnvelope = false,
+    allowBoundaryComments = false,
+  } = {},
+) {
+  const { body } = projectCodexTemplateBody(rawBody, {
+    allowKnownReceiptEnvelope,
+    allowBoundaryComments,
+  });
+  if (!body) {
+    return false;
+  }
+  const firstLine = body
+    .split("\n")
+    .map((line) => line.trim())
+    .find(Boolean) || "";
+  return /^#{1,6}[ \t]+(?:🛡\uFE0F?[ \t]+)?Codex Security Review\b/iu.test(firstLine);
+}
+
+export function parseCodexSecurityIssueCommentArtifact(
+  comment,
+  {
+    botLogins = DEFAULT_CODEX_BOT_LOGINS,
+    allowShortCommitRefs = false,
+    allowKnownReceiptEnvelope = false,
+    allowBoundaryComments = false,
+  } = {},
+) {
+  if (
+    !isCodexBot(comment?.user?.login, botLogins) ||
+    !isCodexSecurityReviewBody(comment?.body, {
+      allowKnownReceiptEnvelope,
+      allowBoundaryComments,
+    })
+  ) {
+    return null;
+  }
+
+  const base = providerArtifactIdentity(comment, "issue-comment");
+  if (base.kind === "malformed") {
+    return { ...base, lane: "security" };
+  }
+  if (!isTrustedCodexRestUser(comment.user, botLogins)) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      reason: "configured Codex Security Review issue-comment author is not a Bot",
+    };
+  }
+  if (
+    DEFAULT_CODEX_BOT_LOGINS.has(comment.user.login) &&
+    comment.performed_via_github_app?.slug !== OFFICIAL_CODEX_APP_SLUG
+  ) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      reason: `official Codex Security Review issue comment is not bound to ${OFFICIAL_CODEX_APP_SLUG}`,
+    };
+  }
+  if (base.edited === true) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      reason: `Edited Codex Security Review issue comment ${base.id} has unobservable prior body history`,
+    };
+  }
+
+  const { body, receiptEnvelopeWasUnwrapped } = projectCodexTemplateBody(comment?.body, {
+    allowKnownReceiptEnvelope,
+    allowBoundaryComments,
+  });
+  if (!receiptEnvelopeWasUnwrapped) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      reason: "Codex Security Review issue comment is missing the expected receipt envelope",
+    };
+  }
+  if (!body || body.length > 5_000 || cleanBodyContainsFindingSignals(body)) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      reason: "Codex Security Review issue comment has unrecognized or non-clean format",
+    };
+  }
+
+  const lines = body
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const commitPattern = allowShortCommitRefs
+    ? /^\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`$/i
+    : /^\*\*Reviewed commit:\*\* `([0-9a-f]{10}|[0-9a-f]{40})`$/i;
+  const commitRef = commitPattern.exec(lines[2] || "")?.[1]?.toLowerCase() || null;
+
+  if (
+    CODEX_SECURITY_REVIEW_HEADINGS.has(lines[0]) &&
+    lines[1] === CODEX_SECURITY_REVIEW_CLEAN_LEAD &&
+    commitRef !== null &&
+    CODEX_SECURITY_REVIEW_REPORT_LINK_PATTERN.test(lines[3] || "") &&
+    lines[4] === CODEX_SECURITY_REVIEW_REPORT_NOTICE &&
+    officialSecurityReviewDisclosureHasClosedGrammar(lines.slice(5).join("\n"))
+  ) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "clean",
+      commitRef,
+    };
+  }
+
+  return {
+    ...base,
+    lane: "security",
+    kind: "malformed",
+    reason: "Codex Security Review issue comment has unrecognized or non-clean format",
+  };
+}
+
+export function parseCodexSecurityReviewArtifact(
+  review,
+  {
+    botLogins = DEFAULT_CODEX_BOT_LOGINS,
+    allowShortCommitRefs = false,
+    allowKnownReceiptEnvelope = false,
+    allowBoundaryComments = false,
+  } = {},
+) {
+  if (
+    !isCodexBot(review?.user?.login, botLogins) ||
+    !isCodexSecurityReviewBody(review?.body, {
+      allowKnownReceiptEnvelope,
+      allowBoundaryComments,
+    })
+  ) {
+    return null;
+  }
+
+  const base = providerArtifactIdentity(
+    {
+      ...review,
+      created_at: review.submitted_at || review.created_at,
+      html_url: review.html_url,
+    },
+    "pull-request-review",
+  );
+  if (base.kind === "malformed") {
+    return { ...base, lane: "security" };
+  }
+  if (!isTrustedCodexRestUser(review.user, botLogins)) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      reason: "configured Codex Security Review author is not a Bot",
+    };
+  }
+  if (!isFullCommitSha(review.commit_id)) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      reason: "Codex Security Review is not bound to a full commit SHA",
+    };
+  }
+
+  const parentCommit = review.commit_id.toLowerCase();
+  if (review.state !== "COMMENTED") {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      headSha: parentCommit,
+      reason: "Codex Security Review pull-request review has an unsupported review state",
+    };
+  }
+
+  const { body, receiptEnvelopeWasUnwrapped } = projectCodexTemplateBody(review?.body, {
+    allowKnownReceiptEnvelope,
+    allowBoundaryComments,
+  });
+  if (!body || body.length > 5_000) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      headSha: parentCommit,
+      reason: "unrecognized Codex Security Review pull-request-review format",
+    };
+  }
+
+  const lines = body
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (
+    !CODEX_SECURITY_REVIEW_HEADINGS.has(lines[0]) ||
+    lines[1] !== CODEX_SECURITY_REVIEW_INLINE_PARENT_LEAD
+  ) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      headSha: parentCommit,
+      reason: "unrecognized Codex Security Review pull-request-review format",
+    };
+  }
+
+  const commitPattern = allowShortCommitRefs
+    ? /^\*\*Reviewed commit:\*\* `([0-9a-f]{7,40})`$/i
+    : /^\*\*Reviewed commit:\*\* `([0-9a-f]{10}|[0-9a-f]{40})`$/i;
+  const reviewedCommit = commitPattern.exec(lines[2] || "")?.[1]?.toLowerCase() || null;
+  let disclosureStart = 2;
+  if (reviewedCommit) {
+    if (
+      reviewedCommit.length === 40
+        ? reviewedCommit !== parentCommit
+        : !parentCommit.startsWith(reviewedCommit)
+    ) {
+      return {
+        ...base,
+        lane: "security",
+        kind: "malformed",
+        headSha: parentCommit,
+        reason: "Codex Security Review body commit reference conflicts with native review commit",
+      };
+    }
+    disclosureStart = 3;
+  } else if (
+    (!receiptEnvelopeWasUnwrapped && allowBoundaryComments !== true) ||
+    lines.some((line) => /^\*\*Reviewed commit:\*\*/i.test(line))
+  ) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "malformed",
+      headSha: parentCommit,
+      reason: "unrecognized Codex Security Review pull-request-review format",
+    };
+  }
+
+  if (officialSecurityReviewDisclosureHasClosedGrammar(lines.slice(disclosureStart).join("\n"))) {
+    return {
+      ...base,
+      lane: "security",
+      kind: "inline-parent",
+      headSha: parentCommit,
+      nativeCommitId: parentCommit,
+    };
+  }
+
+  return {
+    ...base,
+    lane: "security",
+    kind: "malformed",
+    headSha: parentCommit,
+    reason: "unrecognized Codex Security Review pull-request-review format",
+  };
+}
+
 export function sortCodexArtifactsNewestFirst(artifacts) {
   return [...(artifacts || [])].sort((left, right) => {
     const byCreatedAt =
@@ -1955,6 +2256,108 @@ function officialIssueCommentCleanDisclosureHasClosedGrammar(value) {
 
 function isOfficialCodexDisclosureSummaryLine(line) {
   return /^<summary>[ \t]*(?:ℹ(?:️)?[ \t]*)?About Codex in GitHub[ \t]*<\/summary>(?:[ \t]*<br[ \t]*\/?>)?$/u.test(line);
+}
+
+function isOfficialCodexSecurityDisclosureSummaryLine(line) {
+  return /^<summary>[ \t]*(?:ℹ(?:️)?[ \t]*)?About Codex security reviews in GitHub[ \t]*<\/summary>(?:[ \t]*<br[ \t]*\/?>)?$/u.test(line);
+}
+
+function officialSecurityReviewDisclosureHasClosedGrammar(value) {
+  const lines = value
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim());
+  const first = skipBlankLines(lines, 0);
+  const last = (() => {
+    let index = lines.length - 1;
+    while (index >= first && lines[index] === "") {
+      index -= 1;
+    }
+    return index;
+  })();
+  if (first > last) {
+    return false;
+  }
+
+  const block = lines.slice(first, last + 1);
+  if (
+    block[0] !== "<details>" &&
+    !/^<details>[ \t]*<summary>.*<\/summary>(?:[ \t]*<br[ \t]*\/?>)?$/u.test(block[0])
+  ) {
+    return false;
+  }
+  if (block.at(-1) !== "</details>") {
+    return false;
+  }
+
+  const tagTokens = block.join("\n").match(/<\/?[A-Za-z][^>]*>/g) || [];
+  const allowedTags = new Set([
+    "<details>",
+    "</details>",
+    "<summary>",
+    "</summary>",
+    "<br>",
+    "<br/>",
+    "<br />",
+  ]);
+  if (
+    tagTokens.some((tag) => !allowedTags.has(tag)) ||
+    tagTokens.filter((tag) => tag === "<details>").length !== 1 ||
+    tagTokens.filter((tag) => tag === "</details>").length !== 1 ||
+    tagTokens.filter((tag) => tag === "<summary>").length !== 1 ||
+    tagTokens.filter((tag) => tag === "</summary>").length !== 1 ||
+    tagTokens.filter((tag) => tag.startsWith("<br")).length > 1
+  ) {
+    return false;
+  }
+
+  let contentStart;
+  if (block[0] === "<details>") {
+    const summaryIndex = skipBlankLines(block, 1);
+    if (!isOfficialCodexSecurityDisclosureSummaryLine(block[summaryIndex] || "")) {
+      return false;
+    }
+    contentStart = summaryIndex + 1;
+    if (!block[summaryIndex].includes("<br")) {
+      contentStart = skipBlankLines(block, contentStart);
+      if (isDisclosureBreakLine(block[contentStart] || "")) {
+        contentStart += 1;
+      }
+    }
+  } else {
+    const openingSummary = block[0].slice("<details>".length).trim();
+    if (!isOfficialCodexSecurityDisclosureSummaryLine(openingSummary)) {
+      return false;
+    }
+    contentStart = 1;
+    if (!openingSummary.includes("<br")) {
+      contentStart = skipBlankLines(block, contentStart);
+      if (isDisclosureBreakLine(block[contentStart] || "")) {
+        contentStart += 1;
+      }
+    }
+  }
+
+  const content = block
+    .slice(contentStart, -1)
+    .filter((line) => line !== "");
+  if (
+    content.some((line) => line.startsWith(">") || /^(?:`{3,}|~{3,})/.test(line)) ||
+    content.length !== 4
+  ) {
+    return false;
+  }
+
+  const optInLines = new Set([
+    '- A regular code review gets triggered (for example, "@codex review" or when a PR is opened), and you’re opted in so security review runs alongside code review',
+    '- A regular code review gets triggered (for example, "@codex review" or when a PR is opened), and you\'re opted in so security review runs alongside code review',
+  ]);
+  return (
+    content[0] === "This is an experimental Codex feature. Security reviews are triggered when:" &&
+    content[1] === '- You comment "@codex security review"' &&
+    optInLines.has(content[2]) &&
+    content[3] === "Once complete, Codex will leave suggestions, or a comment if no findings are found."
+  );
 }
 
 function isDisclosureBreakLine(line) {
