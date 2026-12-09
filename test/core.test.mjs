@@ -31,6 +31,7 @@ import {
   hasNewReviewTransition,
   isExactV2CodexProviderApp,
   isExactV2CodexProviderIdentity,
+  isCodexSecurityReviewBody,
   isTrustedCodexRestUser,
   isCodexCompletionComment,
   isCurrentHeadCodexReviewBodyFinding,
@@ -47,6 +48,8 @@ import {
   parseCodexIssueCommentArtifact,
   parseCodexIssueCommentTerminalHeading,
   parseCodexReviewArtifact,
+  parseCodexSecurityIssueCommentArtifact,
+  parseCodexSecurityReviewArtifact,
   projectCodexBodyForGrammar,
   parseJsonResponseText,
   parseMarkerCommentBody,
@@ -3056,6 +3059,154 @@ test("opts inline-parent review grammar into the exact v1 receipt envelope", () 
       name,
     );
   }
+});
+
+test("parses Codex Security Review templates separately from Code Review", () => {
+  const securityDisclosure = [
+    "<details> <summary>ℹ️ About Codex security reviews in GitHub</summary>",
+    "<br/>",
+    "",
+    "This is an experimental Codex feature. Security reviews are triggered when:",
+    '- You comment "@codex security review"',
+    '- A regular code review gets triggered (for example, "@codex review" or when a PR is opened), and you’re opted in so security review runs alongside code review',
+    "",
+    "Once complete, Codex will leave suggestions, or a comment if no findings are found.",
+    "",
+    "",
+    "</details>",
+  ].join("\n");
+  const cleanSecurityBody = [
+    CODEX_REVIEW_RECEIPT_ENVELOPE_V1,
+    "",
+    "### 🛡️ Codex Security Review · _Automatically triggered_",
+    "",
+    "Security review completed. No security issues were found in this pull request.",
+    "",
+    `**Reviewed commit:** \`${FULL_SHA_A.slice(0, 10)}\``,
+    "",
+    "[View security finding report](https://chatgpt.com/codex/cloud/tasks/task_b_6b193c221118832aa5096e72acb98e04)",
+    "",
+    "_Only the user who started this review can view the report in Codex._",
+    "",
+    securityDisclosure,
+  ].join("\n");
+  const inlineParentSecurityBody = [
+    CODEX_REVIEW_RECEIPT_ENVELOPE_V1,
+    "",
+    "",
+    "### 🛡️ Codex Security Review · _Automatically triggered_",
+    "",
+    "Here are some automated security review suggestions for this pull request.",
+    "",
+    `**Reviewed commit:** \`${FULL_SHA_A.slice(0, 10)}\``,
+    "    ",
+    "",
+    securityDisclosure,
+  ].join("\n");
+  const parserOptions = {
+    allowShortCommitRefs: true,
+    allowKnownReceiptEnvelope: true,
+    allowBoundaryComments: true,
+  };
+
+  assert.equal(isCodexSecurityReviewBody(cleanSecurityBody, parserOptions), true);
+  assert.equal(isCodexSecurityReviewBody(inlineParentSecurityBody, parserOptions), true);
+  assert.equal(isCodexSecurityReviewBody(officialInlineParentReviewBody(), parserOptions), false);
+
+  const cleanComment = {
+    id: 901,
+    body: cleanSecurityBody,
+    created_at: "2026-12-09T11:35:06Z",
+    updated_at: "2026-12-09T11:35:06Z",
+    html_url: "https://github.com/owner/repo/pull/1#issuecomment-901",
+    user: { login: "chatgpt-codex-connector[bot]", type: "Bot" },
+    performed_via_github_app: { slug: "chatgpt-codex-connector" },
+  };
+  const parsedClean = parseCodexSecurityIssueCommentArtifact(cleanComment, parserOptions);
+  assert.equal(parsedClean.lane, "security");
+  assert.equal(parsedClean.kind, "clean");
+  assert.equal(parsedClean.commitRef, FULL_SHA_A.slice(0, 10));
+
+  const manualClean = parseCodexSecurityIssueCommentArtifact(
+    {
+      ...cleanComment,
+      body: cleanSecurityBody.replace(
+        "### 🛡️ Codex Security Review · _Automatically triggered_",
+        "### 🛡️ Codex Security Review",
+      ),
+    },
+    parserOptions,
+  );
+  assert.equal(manualClean.kind, "clean");
+
+  for (const [name, mutated] of [
+    ["missing receipt envelope", {
+      ...cleanComment,
+      body: cleanSecurityBody.replace(`${CODEX_REVIEW_RECEIPT_ENVELOPE_V1}\n\n`, ""),
+    }],
+    ["edited comment", { ...cleanComment, updated_at: "2026-12-09T11:40:00Z" }],
+    ["non-clean security text", {
+      ...cleanComment,
+      body: cleanSecurityBody.replace(
+        "No security issues were found in this pull request.",
+        "One security issue requires attention.",
+      ),
+    }],
+    ["extra trailing text", { ...cleanComment, body: `${cleanSecurityBody}\nExtra finding.` }],
+  ]) {
+    const parsed = parseCodexSecurityIssueCommentArtifact(mutated, parserOptions);
+    assert.equal(parsed.lane, "security", name);
+    assert.equal(parsed.kind, "malformed", name);
+  }
+  assert.equal(
+    parseCodexSecurityIssueCommentArtifact(
+      { ...cleanComment, body: officialInlineParentReviewBody() },
+      parserOptions,
+    ),
+    null,
+  );
+
+  const securityReview = liveCodexReview({
+    state: "COMMENTED",
+    commit_id: FULL_SHA_A,
+    body: inlineParentSecurityBody,
+  });
+  const parsedReview = parseCodexSecurityReviewArtifact(securityReview, parserOptions);
+  assert.equal(parsedReview.lane, "security");
+  assert.equal(parsedReview.kind, "inline-parent");
+  assert.equal(parsedReview.headSha, FULL_SHA_A);
+
+  const withoutCommitLine = parseCodexSecurityReviewArtifact(
+    {
+      ...securityReview,
+      body: inlineParentSecurityBody.replace(
+        `**Reviewed commit:** \`${FULL_SHA_A.slice(0, 10)}\`\n`,
+        "",
+      ),
+    },
+    parserOptions,
+  );
+  assert.equal(withoutCommitLine.kind, "inline-parent");
+
+  for (const [name, mutated] of [
+    ["commit mismatch", {
+      ...securityReview,
+      body: inlineParentSecurityBody.replace(FULL_SHA_A.slice(0, 10), FULL_SHA_B.slice(0, 10)),
+    }],
+    ["wrong review state", { ...securityReview, state: "APPROVED" }],
+    ["extra visible payload", { ...securityReview, body: `${inlineParentSecurityBody}\nExtra line.` }],
+  ]) {
+    const parsed = parseCodexSecurityReviewArtifact(mutated, parserOptions);
+    assert.equal(parsed.lane, "security", name);
+    assert.equal(parsed.kind, "malformed", name);
+  }
+  assert.equal(
+    parseCodexSecurityReviewArtifact(
+      liveCodexReview({ state: "COMMENTED", body: officialInlineParentReviewBody() }),
+      parserOptions,
+    ),
+    null,
+  );
 });
 
 test("opts native Codex review artifacts into the exact v1 receipt envelope", () => {
