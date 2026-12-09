@@ -203,3 +203,41 @@ jobs:
           node scripts/generate-action-release-provenance.mjs plan --repo . --source-ref HEAD --control-ref HEAD --admission-before "$CI_BASE_SHA" --output "$RUNNER_TEMP/release-plan.json"
           node scripts/generate-action-release-provenance.mjs candidate --repo . --source-ref HEAD --control-ref HEAD --plan "$RUNNER_TEMP/release-plan.json" --output-dir "$RUNNER_TEMP/release-candidate"
           node scripts/generate-action-release-provenance.mjs verify-candidate --candidate "$RUNNER_TEMP/release-candidate"
+
+  ci-gate:
+    name: CI gate
+    needs:
+      - select-ci
+      - test-node-20
+      - test-node-24
+      - release-intent
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify selected CI suites passed
+        env:
+          SELECT_CI_RESULT: ${{ needs.select-ci.result }}
+          RELEASE_ONLY: ${{ needs.select-ci.outputs.release_only }}
+          NODE_20_RESULT: ${{ needs.test-node-20.result }}
+          NODE_24_RESULT: ${{ needs.test-node-24.result }}
+          RELEASE_INTENT_RESULT: ${{ needs.release-intent.result }}
+        run: |
+          if [ "$SELECT_CI_RESULT" != "success" ]; then
+            echo "select-ci did not succeed: $SELECT_CI_RESULT" >&2
+            exit 1
+          fi
+          if [ "$RELEASE_ONLY" = "true" ]; then
+            if [ "$RELEASE_INTENT_RESULT" = "success" ] && [ "$NODE_20_RESULT" = "skipped" ] && [ "$NODE_24_RESULT" = "skipped" ]; then
+              echo "Release-intent CI gate passed."
+              exit 0
+            fi
+            echo "Unexpected release-only CI results: release-intent=$RELEASE_INTENT_RESULT node20=$NODE_20_RESULT node24=$NODE_24_RESULT" >&2
+            exit 1
+          fi
+          if [ "$NODE_20_RESULT" = "success" ] && [ "$NODE_24_RESULT" = "success" ] && [ "$RELEASE_INTENT_RESULT" = "skipped" ]; then
+            echo "Full Node.js 20/24 CI gate passed."
+            exit 0
+          fi
+          echo "Unexpected full CI results: node20=$NODE_20_RESULT node24=$NODE_24_RESULT release-intent=$RELEASE_INTENT_RESULT" >&2
+          exit 1
