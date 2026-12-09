@@ -9,6 +9,11 @@ import {
   appendV2GateSummary,
   writeV2GateCliReport,
 } from "../packages/action/src/v2/gate-runtime.mjs";
+import {
+  aggregateV2ReviewLaneDecisions,
+  formatV2SecurityReviewUnblockAction,
+  reduceV2SecurityReviewEvidence,
+} from "../packages/action/src/v2-security-lane.mjs";
 
 const ACTION_YAML_URL = new URL("../packages/action/action.yml", import.meta.url);
 
@@ -265,6 +270,82 @@ test("CLI uses the actual contextual recovery instruction and redacts its final 
     "Repair permissions without exposing SECRET_TOKEN\n::error:: untrusted text");
   assert.equal(redacted.length, 2);
   assert.doesNotMatch(redacted.at(-1), /SECRET_TOKEN|\n/u);
+});
+
+test("security review lane module reduces optionality, supersession, and unblock guidance independently", () => {
+  const head = "a".repeat(40);
+  const codeSuccess = {
+    counts: { unresolved: 0, resolved: 0, historical: 0, indeterminate: 0 },
+    reviewThreads: { status: "not_read" },
+    decision: {
+      gateOutcome: "success",
+      reason: "Stable current-head Codex clean evidence",
+      recoveryCode: "none",
+      requiresReplacementPr: false,
+    },
+  };
+
+  const absent = reduceV2SecurityReviewEvidence({ headSha: head });
+  assert.equal(absent.status, "absent");
+  assert.equal(aggregateV2ReviewLaneDecisions(codeSuccess, absent), codeSuccess);
+
+  const recoverable = reduceV2SecurityReviewEvidence({
+    headSha: head,
+    securityArtifacts: [{
+      source: "pull-request-review",
+      id: "501",
+      kind: "malformed",
+      edited: false,
+      createdAt: "2026-12-09T10:00:00Z",
+      reason: "unrecognized Codex Security Review pull-request-review format",
+    }],
+  });
+  assert.equal(recoverable.status, "blocked");
+  assert.equal(recoverable.hasUnrecoverableError, false);
+  const aggregated = aggregateV2ReviewLaneDecisions(codeSuccess, recoverable);
+  assert.equal(aggregated.decision.gateOutcome, "pending");
+  assert.equal(aggregated.decision.requiresReplacementPr, false);
+  assert.equal(aggregated.counts.indeterminate, 1);
+
+  const superseded = reduceV2SecurityReviewEvidence({
+    headSha: head,
+    securityArtifacts: [
+      {
+        source: "pull-request-review",
+        id: "501",
+        kind: "malformed",
+        edited: false,
+        createdAt: "2026-12-09T10:00:00Z",
+        reason: "unrecognized Codex Security Review pull-request-review format",
+      },
+      {
+        source: "issue-comment",
+        id: "502",
+        kind: "clean",
+        edited: false,
+        createdAt: "2026-12-09T10:05:00Z",
+        resolvedHeadSha: head,
+      },
+    ],
+  });
+  assert.equal(superseded.status, "pass");
+  assert.equal(superseded.indeterminate, 0);
+
+  const report = buildV2GateReport({
+    executionHealth: "healthy",
+    gateOutcome: aggregated.decision.gateOutcome,
+    reason: aggregated.decision.reason,
+    recoveryCode: aggregated.decision.recoveryCode,
+    requiresReplacementPr: aggregated.decision.requiresReplacementPr,
+    findingsIndeterminate: aggregated.counts.indeterminate,
+  });
+  const unblock = formatV2SecurityReviewUnblockAction({
+    report,
+    context: { prNumber: 34, securityReviewBlocker: aggregated.decision.securityReviewBlocker },
+    basePrimaryAction: "Base Code Review action.",
+  });
+  assert.match(unblock, /Codex Security Review is blocking on PR #34/u);
+  assert.match(unblock, /@codex security review/u);
 });
 
 function captureCliReport(report, environment, nextAction) {
