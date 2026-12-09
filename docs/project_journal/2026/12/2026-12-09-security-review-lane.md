@@ -1,11 +1,11 @@
 ---
 id: 20261209-security-review-lane
 title: Separate Codex Security Review Template and Lane Aggregation
-status: active
+status: completed
 created: 2026-12-09
 updated: 2026-12-09
 branch: wip/security-review-inline-compat
-pr:
+pr: https://github.com/Joey-Tools/codex-review-gate/pull/158
 supersedes: []
 superseded_by:
 ---
@@ -40,12 +40,27 @@ superseded_by:
 ## Validation
 
 - Local Node.js 24.15.0 `npm run check`, core/v2/contract/action test suites,
-  and `git diff --check`.
+  and `git diff --check`. Both Node.js 20 and 24 CI matrices and
+  `codex/github-review-gate` passed in
+  [implementation PR #158](https://github.com/Joey-Tools/codex-review-gate/pull/158).
+  The source squash commit `e2f17e6823bb745f0330a96d32f9472d737b9018`
+  matches the tree of the exact reviewed head.
 - Regressions cover Security Review clean and inline-parent closed grammars,
   historical Security Review inline-parent reviews plus trailing clean receipts
   replaying the observed PR #282 shape, optional absent Security Review,
-  security-alone rejection, and Security Review unblock guidance for single and
-  dual-lane blockers.
+  security-alone rejection, supersession by a newer exact-head clean Security
+  Review receipt, unrecoverable edited/provenance persistence, and Security
+  Review unblock guidance for single and dual-lane blockers.
+
+## Release Intent
+
+- The stable 2.2.18 intent packages that source, with the verified v2.2.17
+  public parent `15a15958e78364d17041ed15a4fd876ad0be4eb4`. The manifest and
+  package version are the only non-journal changes in the intent.
+- The default-branch manifest push starts the existing publisher. Human
+  `marketplace-production` approval and independent verification of the
+  immutable release and signed floating `v2` remain separate from source
+  delivery. Existing floating consumers need no workflow edit.
 
 ## Evidence
 

@@ -1,7 +1,7 @@
 {
   "$schema": "urn:joey-tools:codex-review-gate:release-manifest:4",
   "schema_version": 4,
-  "version": "2.2.17",
+  "version": "2.2.18",
   "contract_versions": {
     "toolchain": "node24",
     "release_schema": 4,
@@ -12,13 +12,13 @@
   "source": {
     "repository": "Joey-Tools/codex-review-gate",
     "path": "packages/action",
-    "tree": "af7b11e62243868aac62b3c5b2ac2668e3987b94"
+    "tree": "29c586575615d947d760064c5da932ed8e23cfaa"
   },
   "target": {
     "repository": "JoeyTeng/codex-review-gate-action",
     "ref": "refs/heads/master",
-    "expected_head": "08bcbf6ec83f49819c8099cbe2704e7e2590a491",
-    "previous_version": "2.2.16"
+    "expected_head": "15a15958e78364d17041ed15a4fd876ad0be4eb4",
+    "previous_version": "2.2.17"
   },
   "files": [
     {
@@ -67,15 +67,15 @@
       "path": "README.md",
       "type": "file",
       "mode": "100644",
-      "size": 67922,
-      "sha256": "3a41a8a108ec7fbca2d8ff3c35002b8772511fe5792b8ea76788edb910ae665d"
+      "size": 68242,
+      "sha256": "26ff9185f35aaf0f0614c43a0973900ce606412b41dffabd1efada8de5f2b674"
     },
     {
       "path": "README.zh-CN.md",
       "type": "file",
       "mode": "100644",
-      "size": 60747,
-      "sha256": "d2286ca4f43a624f479b353f14a744f50a5ac4b9ddaff5a5ffd71177a45d7c69"
+      "size": 61147,
+      "sha256": "47e2acdedae1991bc7a9eaed7e1067b9323f081d68900c2972ac376b1478ef90"
     },
     {
       "path": "SECURITY.md",
@@ -110,7 +110,7 @@
       "type": "file",
       "mode": "100644",
       "size": 482,
-      "sha256": "6c3c78cd16606e0e9e3a049758336fe70d8dbe46fa7158323dd1c506b09095fb"
+      "sha256": "66755c6b5902d19444bcde05a7625f52b128968801ba6d66bb706e8eb61f969c"
     },
     {
       "path": "producer-receipt.schema.json",
@@ -123,8 +123,8 @@
       "path": "src/core.mjs",
       "type": "file",
       "mode": "100644",
-      "size": 78952,
-      "sha256": "8395a279cf07b5c9a2e65e1621d9af3a047dcc61eeb28969b24de7c041cf7fec"
+      "size": 90829,
+      "sha256": "08479491b0c9865843e44998cb17b1b0fabb3eb75f289021026f4c5a7691e67f"
     },
     {
       "path": "src/evidence-budget.mjs",
@@ -144,8 +144,8 @@
       "path": "src/v2/gate-runtime.mjs",
       "type": "file",
       "mode": "100644",
-      "size": 400567,
-      "sha256": "81f38374c4a07cf99655df63806733f8a92d58687c0a70f37b2d40e4c90176df"
+      "size": 410939,
+      "sha256": "e68ffe087bcb3923c38e5643a76eeea21d78a788cd2bbbb0a7cc22ebdf497aa2"
     }
   ],
   "entrypoint": {
