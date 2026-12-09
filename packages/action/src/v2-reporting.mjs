@@ -17,6 +17,7 @@ import {
   normalizeV2ReviewThreadCommentUrl,
   oneLine,
 } from "./v2-common.mjs";
+import { V2RuntimeFailure } from "./v2-github-client.mjs";
 import { formatV2SecurityReviewUnblockAction } from "./v2-security-lane.mjs";
 
 const V2_PARSE_REASON_LABELS = Object.freeze({
@@ -1007,4 +1008,55 @@ export function emitV2VerifierNavigationAnnotation(
     // Annotation output is supplemental and must not change the gate result.
     return false;
   }
+}
+
+export function persistV2ReportFiles(config, report, context, {
+  allowSummaryAfterOutputFailure = false,
+} = {}) {
+  const failures = [];
+  let outputFailed = false;
+  if (config.outputPath) {
+    try {
+      writeV2GateOutputs(config.outputPath, report);
+    } catch (error) {
+      outputFailed = true;
+      failures.push(`Action outputs: ${error.message}`);
+    }
+  }
+  if (outputFailed && !allowSummaryAfterOutputFailure) {
+    throw v2ReportPersistenceFailure(failures, report);
+  }
+  try {
+    appendV2GateSummary(config.summaryPath || "", report, context);
+  } catch (error) {
+    failures.push(`step summary: ${error.message}`);
+  }
+  if (failures.length > 0) {
+    throw v2ReportPersistenceFailure(failures, report);
+  }
+  emitV2VerifierNavigationAnnotation(config, report, context);
+}
+
+function v2ReportPersistenceFailure(failures, report) {
+  const preserveFindingFailure =
+    report.executionHealth === "healthy" &&
+    report.gateOutcome === "failure" &&
+    report.recoveryCode === "fix_findings" &&
+    Object.values(report.counts).every((value) =>
+      Number.isSafeInteger(value) && value >= 0
+    );
+  return new V2RuntimeFailure(
+    `Failed to persist v2 report (${failures.join("; ")})`,
+    preserveFindingFailure
+      ? {
+          gateOutcome: "failure",
+          recoveryCode: report.recoveryCode,
+          retrySafe: false,
+          requiresReplacementPr: report.requiresReplacementPr === true,
+          counts: report.counts,
+        }
+      : {
+          requiresReplacementPr: report.requiresReplacementPr === true,
+        },
+  );
 }

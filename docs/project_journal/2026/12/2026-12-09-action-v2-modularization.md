@@ -31,14 +31,26 @@ superseded_by:
     bounded response reader, pagination Link validator, snapshot budget, and
     typed runtime failure classes.
   - `packages/action/src/v2-reporting.mjs`: v2 report construction, GitHub
-    Outputs/Summary/Sticky comment rendering, CLI redaction, verifier
-    annotations, and unblock guidance.
+    Outputs/Summary/Sticky comment rendering, file persistence, CLI redaction,
+    verifier annotations, and unblock guidance.
   - `packages/action/src/v2-native-completion.mjs`: `codex-review-state:v1`
     summary selection, PR-body thumbs-up corroboration, and GraphQL editor
     authentication.
+  - `packages/action/src/v2-request-protocol.mjs`: canonical request
+    construction/parsing, physical boundary classifiers, REST/GraphQL shape
+    validators, fingerprints, comparators, sticky comment writes, and snapshot
+    stability helpers.
+  - `packages/action/src/v2-history-latch.mjs`: GraphQL comment edit/deletion
+    history, observed-history latching, pending-review deletion confirmation,
+    base epoch tracking, and exact carrier refetches.
+  - `packages/action/src/v2-evidence-reducer.mjs`: pure Code Review evidence
+    reduction, request generation lineage, duplicate-cohort closure, and
+    current-head clean recovery.
+  - `packages/action/src/v2-controller.mjs`: completion reporting, verifier run
+    inventory/reruns, and `begin-review` automatic request orchestration.
 - Legacy `packages/action/src/gate.mjs` and `.github/workflows/state-machine.yml`
-  are retained untouched because the repository ruleset requires the
-  `Review gate state machine` check.
+  are retained untouched in this slice until the repository ruleset switches
+  away from `Review gate state machine`.
 - No behavioral or public ABI changes are intended.
 
 ## Validation
