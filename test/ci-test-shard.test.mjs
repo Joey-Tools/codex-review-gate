@@ -278,8 +278,8 @@ function assertCiWorkflowContract(source) {
   const jobs = parseCiJobs(source);
   assert.deepEqual(
     [...jobs.keys()],
-    ["select-ci", "test-node-20", "test-node-24", "release-intent"],
-    "CI workflow must route between the full matrices and release-intent validation",
+    ["select-ci", "test-node-20", "test-node-24", "release-intent", "ci-gate"],
+    "CI workflow must route between the full matrices and release-intent validation with a final CI gate",
   );
   assertCiJobContract("test-node-20", jobs.get("test-node-20").source, "20", "");
   assertCiJobContract("test-node-24", jobs.get("test-node-24").source, "24", " 24");
@@ -299,7 +299,13 @@ function assertCiWorkflowContract(source) {
   for (const command of ["plan", "candidate", "verify-candidate"]) {
     assert.ok(release.includes(`scripts/generate-action-release-provenance.mjs ${command} `));
   }
-  assert.doesNotMatch(source, /\balways\(\)|aggregate/u);
+  const gate = jobs.get("ci-gate").source;
+  assert.ok(gate.includes("    name: CI gate\n"));
+  assert.ok(gate.includes("    if: ${{ !cancelled() }}\n"));
+  for (const dependency of ["select-ci", "test-node-20", "test-node-24", "release-intent"]) {
+    assert.ok(gate.includes(`      - ${dependency}\n`), `ci-gate must depend on ${dependency}`);
+  }
+  assert.doesNotMatch(source, /\balways\(\)/u);
 }
 
 test("release-only CI accepts version, manifest and journal changes", () => {
