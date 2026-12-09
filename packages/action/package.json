@@ -4,7 +4,7 @@
   "description": "Deterministic GitHub status gate for Codex pull request reviews.",
   "type": "module",
   "scripts": {
-    "check": "node --check src/core.mjs && node --check src/evidence-budget.mjs && node --check src/gate.mjs && node --check src/v2/gate-runtime.mjs"
+    "check": "node --check src/codex-templates.mjs && node --check src/core.mjs && node --check src/evidence-budget.mjs && node --check src/gate.mjs && node --check src/v2-common.mjs && node --check src/v2-github-client.mjs && node --check src/v2-native-completion.mjs && node --check src/v2-reporting.mjs && node --check src/v2-security-lane.mjs && node --check src/v2/gate-runtime.mjs"
   },
   "repository": {
     "type": "git",
