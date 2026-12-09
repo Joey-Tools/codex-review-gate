@@ -12986,6 +12986,52 @@ test("Security Review blockers identify the Security Review lane in reason and u
   assert.equal(dualBlocker.report.gateOutcome, "pending");
   assert.match(dualBlocker.report.reason, /Codex Security Review blocker:/u);
   assert.match(dualBlocker.nextAction, new RegExp(`separate Codex Security Review blocker on PR #${PR}`, "u"));
+
+  // A strictly newer unedited exact-head clean Security Review receipt supersedes an
+  // unedited historical malformed Security Review artifact once its commit resolves to HEAD.
+  const newerHeadSecurityClean = cleanSecurityReviewReceipt({
+    id: 205,
+    created_at: "2026-08-25T08:03:00Z",
+    updated_at: "2026-08-25T08:03:00Z",
+    body: cleanSecurityReviewReceipt().body.replace(OLD_HEAD.slice(0, 10), HEAD.slice(0, 10)),
+  });
+  const supersededGitHub = createGitHubMock({
+    issueComments: [canonical, codeClean, newerHeadSecurityClean],
+    reviews: [malformedSecurityReview],
+  });
+  const { result: superseded } = await runGate(
+    runtimeEnvironment(context, { suffix: "security-malformed-superseded-by-head-clean" }),
+    supersededGitHub,
+  );
+  assert.equal(superseded.report.gateOutcome, "success", superseded.report.reason);
+  assert.equal(superseded.report.counts.indeterminate, 0);
+  assert.ok(
+    supersededGitHub.calls.some(({ path }) => path.endsWith(`/commits/${HEAD.slice(0, 10)}`)),
+    "short SHA on superseding Security Review clean must resolve via GitHub commits API",
+  );
+
+  // Ambiguous short SHA on the clean Security Review receipt must not supersede.
+  const { result: ambiguousSuper } = await runGate(
+    runtimeEnvironment(context, { suffix: "security-malformed-ambiguous-clean-ref" }),
+    createGitHubMock({
+      issueComments: [canonical, codeClean, newerHeadSecurityClean],
+      reviews: [malformedSecurityReview],
+      commitResolution: () => ({ status: 422, message: "ambiguous short ref" }),
+    }),
+  );
+  assert.equal(ambiguousSuper.report.gateOutcome, "pending");
+
+  // Edited Security Review comment is never superseded even by a newer exact-head clean,
+  // and guidance explicitly requires a replacement PR.
+  const { result: editedNotSuperseded } = await runGate(
+    runtimeEnvironment(context, { suffix: "security-edited-never-superseded" }),
+    createGitHubMock({
+      issueComments: [canonical, codeClean, editedSecurityComment, newerHeadSecurityClean],
+    }),
+  );
+  assert.equal(editedNotSuperseded.report.gateOutcome, "pending");
+  assert.equal(editedNotSuperseded.report.requiresReplacementPr, true);
+  assert.match(editedNotSuperseded.nextAction, /replacement PR/u);
 });
 
 test("an independent post-retarget clean never depends on reading PR reactions", async (context) => {

@@ -30,7 +30,11 @@ superseded_by:
 - Preserve fail-closed blocking for edited, malformed, non-clean, extra-payload,
   or invalid-provenance Security Review artifacts, and explicitly identify
   Codex Security Review blockers in both the gate reason and `Steps to unblock`
-  guidance.
+  guidance. Unedited malformed/non-clean Security Review artifacts can be
+  superseded only by a strictly newer unedited clean Security Review receipt
+  whose commit resolves unambiguously to the exact current head (and after any
+  base retarget epoch); edited comments and invalid-provenance errors remain
+  unrecoverable in place and explicitly direct a replacement PR.
 - Legacy v1 (`packages/action/src/gate.mjs`) is intentionally left unchanged.
 
 ## Validation
