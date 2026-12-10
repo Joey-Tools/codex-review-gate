@@ -66,10 +66,7 @@ assert.equal(
 const coreTestRelativePaths = [
   "test/ci-test-shard.test.mjs",
   "test/core.test.mjs",
-  "test/evidence-budget.test.mjs",
-  "test/gate-runner.test.mjs",
   "test/organization-review-gate-handoff.test.mjs",
-  "test/producer-receipt.test.mjs",
   "test/release-provenance.test.mjs",
   "test/required-ci-workflow.test.mjs",
   "test/reviewed-status-writers.test.mjs",
