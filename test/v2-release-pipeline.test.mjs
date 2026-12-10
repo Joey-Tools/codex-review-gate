@@ -2442,7 +2442,7 @@ test("publisher fixtures isolate the host workflow identity and credentials", ()
 test("release workflow assigns runners and timeout headroom by workload", () => {
   const workflow = readFileSync(workflowPath, "utf8");
   assert.equal(workflow.match(/^    timeout-minutes: 30$/gmu)?.length ?? 0, 1);
-  assert.equal(workflow.match(/^    timeout-minutes: 14$/gmu)?.length ?? 0, 7);
+  assert.equal(workflow.match(/^    timeout-minutes: 14$/gmu)?.length ?? 0, 8);
   for (const jobName of [
     "plan",
     "candidate-a",
@@ -2456,10 +2456,20 @@ test("release workflow assigns runners and timeout headroom by workload", () => 
     assert.match(job, /^    timeout-minutes: 14$/mu, jobName);
     assert.doesNotMatch(job, /^    timeout-minutes: 30$/mu, jobName);
   }
+  for (const jobName of ["source-validation", "smoke-test-candidate"]) {
+    const job = workflowJobBlock(workflow, jobName);
+    assert.match(job, /^    runs-on: ubuntu-24\.04$/mu, jobName);
+    assert.match(job, /^    timeout-minutes: 14$/mu, jobName);
+    assert.doesNotMatch(job, /^    timeout-minutes: 30$/mu, jobName);
+  }
   const sourceValidation = workflowJobBlock(workflow, "source-validation");
-  assert.match(sourceValidation, /^    runs-on: ubuntu-24\.04$/mu);
-  assert.match(sourceValidation, /^    timeout-minutes: 14$/mu);
-  assert.doesNotMatch(sourceValidation, /^    timeout-minutes: 30$/mu);
+  const smokeTestCandidate = workflowJobBlock(workflow, "smoke-test-candidate");
+  assert.match(smokeTestCandidate, /^    needs: assemble$/mu);
+  assert.match(smokeTestCandidate, /node scripts\/smoke-test-action-candidate\.mjs/u);
+  assert.match(smokeTestCandidate, /uses: \.\/\.smoke-action/u);
+  assert.match(smokeTestCandidate, /Verify GitHub Actions runner smoke outputs/u);
+  const publicationPlanJob = workflowJobBlock(workflow, "publication_plan");
+  assert.match(publicationPlanJob, /^    needs: \[assemble, smoke-test-candidate\]$/mu);
   const publish = workflowJobBlock(workflow, "publish");
   assert.match(publish, /^    runs-on: ubuntu-24\.04$/mu);
   assert.match(publish, /^    timeout-minutes: 30$/mu);
@@ -2895,7 +2905,7 @@ test("workflow and publisher expose the adopted staged ABI and scoped credential
   ]) {
     assert.ok(help.includes(mode), mode);
   }
-  assert.match(workflow, /plan:[\s\S]*candidate-a:[\s\S]*candidate-b:[\s\S]*source-validation:[\s\S]*assemble:[\s\S]*publication_plan:[\s\S]*publish:[\s\S]*verify:/u);
+  assert.match(workflow, /plan:[\s\S]*candidate-a:[\s\S]*candidate-b:[\s\S]*source-validation:[\s\S]*assemble:[\s\S]*smoke-test-candidate:[\s\S]*publication_plan:[\s\S]*publish:[\s\S]*verify:/u);
   assert.match(workflow, /publication_plan:[\s\S]*runs-on: ubuntu-slim/u);
   assert.match(workflow, /publish:[\s\S]*environment: marketplace-production/u);
   assert.ok(
@@ -2931,7 +2941,20 @@ test("workflow and publisher expose the adopted staged ABI and scoped credential
   assert.match(workflow, /--verify-publication-plan[\s\S]*--publication-plan-file/u);
   assert.match(workflow, /--publish[\s\S]*--publication-plan-file/u);
   assert.doesNotMatch(workflow, /^\s*uses:\s*[^\s]+@(?:main|master|[0-9a-f]{40})/mu);
+  const localSmokeUses = workflow
+    .split("\n")
+    .filter((value) => /^\s*-?\s*uses:\s*\.\/\.smoke-action$/u.test(value));
+  assert.equal(localSmokeUses.length, 1, "local packaged-action smoke uses must appear only once");
+  assert.equal(
+    workflowJobBlock(workflow, "smoke-test-candidate")
+      .split("\n")
+      .filter((value) => /^\s*-?\s*uses:\s*\.\/\.smoke-action$/u.test(value))
+      .length,
+    1,
+    "local packaged-action smoke uses must stay confined to smoke-test-candidate",
+  );
   for (const line of workflow.split("\n").filter((value) => /^\s*-?\s*uses:/u.test(value))) {
+    if (/^\s*-?\s*uses:\s*\.\/\.smoke-action$/u.test(line)) continue;
     assert.match(line, /@v[1-9][0-9]*$/u, line);
   }
   assert.match(

@@ -5,7 +5,7 @@
   "description": "Source workspace for the Codex Review Gate action.",
   "type": "module",
   "scripts": {
-    "check": "npm run check:action && npm run check:bootstrap && npm run check:organization-handoff && npm run check:v2 && node --check scripts/generate-action-release-provenance.mjs && node --check test/ci-test-shard.test.mjs && node --check test/core.test.mjs && node --check test/release-provenance.test.mjs && node --check test/v2-release-pipeline.test.mjs && node --check test/workflow-security-contract.test.mjs && node --check test/support/ci-test-shard.mjs",
+    "check": "npm run check:action && npm run check:bootstrap && npm run check:organization-handoff && npm run check:v2 && node --check scripts/generate-action-release-provenance.mjs && node --check scripts/smoke-test-action-candidate.mjs && node --check test/ci-test-shard.test.mjs && node --check test/core.test.mjs && node --check test/release-provenance.test.mjs && node --check test/v2-release-pipeline.test.mjs && node --check test/workflow-security-contract.test.mjs && node --check test/support/ci-test-shard.mjs",
     "check:action": "npm --prefix packages/action run check",
     "check:bootstrap": "node --check src/bootstrap.mjs && node --check src/workflow-gate-signals.mjs && node --check scripts/bootstrap-codex-review-gate.mjs && node --check scripts/canonicalize-legacy-review-gate-inventory.mjs && node --check test/bootstrap.test.mjs && node --check test/workflow-gate-signals.test.mjs",
     "check:organization-handoff": "node --check scripts/organization-review-gate-handoff.mjs && node --check test/organization-review-gate-handoff.test.mjs",

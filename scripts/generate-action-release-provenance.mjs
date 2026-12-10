@@ -1201,8 +1201,14 @@ function changedPaths(repo, parent, commit) {
     .map((path) => decodeGitPath(Buffer.from(path, "binary")));
 }
 
+const SUPPLEMENTAL_PUBLISHER_CONTROL_PATHS = Object.freeze([
+  "scripts/smoke-test-action-candidate.mjs",
+]);
+
 function isPublisherControlPath(path, contract = CURRENT_RELEASE_CONTRACT) {
-  return contract.control_paths.includes(path) || path.startsWith(".github/workflows/");
+  return contract.control_paths.includes(path) ||
+    SUPPLEMENTAL_PUBLISHER_CONTROL_PATHS.includes(path) ||
+    path.startsWith(".github/workflows/");
 }
 
 function requireLinearRange(repo, ancestor, descendant) {

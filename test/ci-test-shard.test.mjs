@@ -301,6 +301,8 @@ function assertCiWorkflowContract(source) {
   for (const command of ["plan", "candidate", "verify-candidate"]) {
     assert.ok(release.includes(`scripts/generate-action-release-provenance.mjs ${command} `));
   }
+  assert.ok(release.includes("scripts/smoke-test-action-candidate.mjs --candidate "));
+  assert.ok(release.includes("uses: ./.smoke-action"));
   const gate = jobs.get("ci-gate").source;
   assert.ok(gate.includes("    name: CI gate\n"));
   assert.ok(gate.includes("    if: ${{ !cancelled() }}\n"));
