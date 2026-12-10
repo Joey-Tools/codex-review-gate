@@ -565,9 +565,68 @@ jobs:
           if-no-files-found: error
           retention-days: 35
 
+  smoke-test-candidate:
+    name: Smoke-test packaged Action candidate
+    needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ env.RELEASE_CONTROL_SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.artifact-id }}
+          path: ${{ runner.temp }}/candidate-transport
+          digest-mismatch: error
+      - name: Extract and smoke-test packaged candidate archive
+        env:
+          ASSEMBLED_ARTIFACT_BASENAME: ${{ needs.assemble.outputs.artifact-basename }}
+        run: |
+          set -euo pipefail
+          [[ "$ASSEMBLED_ARTIFACT_BASENAME" =~ ^release-candidate-[1-9][0-9]*\.tar$ ]]
+          node scripts/generate-action-release-provenance.mjs extract-transport \
+            --archive "$RUNNER_TEMP/candidate-transport/$ASSEMBLED_ARTIFACT_BASENAME" \
+            --output-dir "$RUNNER_TEMP/release-candidate"
+          node scripts/smoke-test-action-candidate.mjs \
+            --candidate "$RUNNER_TEMP/release-candidate" \
+            --extract-action-dir .smoke-action
+      - name: Run packaged Action via GitHub Actions runner
+        id: runner-smoke
+        continue-on-error: true
+        uses: ./.smoke-action
+        with:
+          github_token: smoke-test-token-do-not-use
+          pr_number: "999999999"
+          expected_head_sha: "0000000000000000000000000000000000000000"
+          operation: reconcile
+          request_review: "false"
+      - name: Verify GitHub Actions runner smoke outputs
+        env:
+          RUNNER_OUTCOME: ${{ steps.runner-smoke.outcome }}
+          EXECUTION_HEALTH: ${{ steps.runner-smoke.outputs.execution_health }}
+          GATE_OUTCOME: ${{ steps.runner-smoke.outputs.gate_outcome }}
+          RECOVERY_CODE: ${{ steps.runner-smoke.outputs.recovery_code }}
+          RETRY_SAFE: ${{ steps.runner-smoke.outputs.retry_safe }}
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OUTCOME" != "failure" ] || \
+             [ "$EXECUTION_HEALTH" != "unhealthy" ] || \
+             [ "$GATE_OUTCOME" != "not_applicable" ] || \
+             [ "$RECOVERY_CODE" != "unsupported_target" ] || \
+             [ "$RETRY_SAFE" != "false" ]; then
+            echo "Unexpected runner smoke outputs: outcome=$RUNNER_OUTCOME health=$EXECUTION_HEALTH gate=$GATE_OUTCOME recovery=$RECOVERY_CODE retry=$RETRY_SAFE" >&2
+            exit 1
+          fi
+
   publication_plan:
     name: Build credential-free publication plan
-    needs: assemble
+    needs: [assemble, smoke-test-candidate]
     runs-on: ubuntu-slim
     timeout-minutes: 14
     outputs:

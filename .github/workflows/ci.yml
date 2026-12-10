@@ -203,6 +203,36 @@ jobs:
           node scripts/generate-action-release-provenance.mjs plan --repo . --source-ref HEAD --control-ref HEAD --admission-before "$CI_BASE_SHA" --output "$RUNNER_TEMP/release-plan.json"
           node scripts/generate-action-release-provenance.mjs candidate --repo . --source-ref HEAD --control-ref HEAD --plan "$RUNNER_TEMP/release-plan.json" --output-dir "$RUNNER_TEMP/release-candidate"
           node scripts/generate-action-release-provenance.mjs verify-candidate --candidate "$RUNNER_TEMP/release-candidate"
+          node scripts/smoke-test-action-candidate.mjs --candidate "$RUNNER_TEMP/release-candidate" --extract-action-dir .smoke-action
+      - name: Run packaged Action via GitHub Actions runner
+        if: ${{ matrix.node == '24' }}
+        id: runner-smoke
+        continue-on-error: true
+        uses: ./.smoke-action
+        with:
+          github_token: smoke-test-token-do-not-use
+          pr_number: "999999999"
+          expected_head_sha: "0000000000000000000000000000000000000000"
+          operation: reconcile
+          request_review: "false"
+      - name: Verify GitHub Actions runner smoke outputs
+        if: ${{ matrix.node == '24' }}
+        env:
+          RUNNER_OUTCOME: ${{ steps.runner-smoke.outcome }}
+          EXECUTION_HEALTH: ${{ steps.runner-smoke.outputs.execution_health }}
+          GATE_OUTCOME: ${{ steps.runner-smoke.outputs.gate_outcome }}
+          RECOVERY_CODE: ${{ steps.runner-smoke.outputs.recovery_code }}
+          RETRY_SAFE: ${{ steps.runner-smoke.outputs.retry_safe }}
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OUTCOME" != "failure" ] || \
+             [ "$EXECUTION_HEALTH" != "unhealthy" ] || \
+             [ "$GATE_OUTCOME" != "not_applicable" ] || \
+             [ "$RECOVERY_CODE" != "unsupported_target" ] || \
+             [ "$RETRY_SAFE" != "false" ]; then
+            echo "Unexpected runner smoke outputs: outcome=$RUNNER_OUTCOME health=$EXECUTION_HEALTH gate=$GATE_OUTCOME recovery=$RECOVERY_CODE retry=$RETRY_SAFE" >&2
+            exit 1
+          fi
 
   ci-gate:
     name: CI gate
