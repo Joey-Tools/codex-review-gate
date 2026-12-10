@@ -1,7 +1,7 @@
 {
   "$schema": "urn:joey-tools:codex-review-gate:release-manifest:4",
   "schema_version": 4,
-  "version": "2.2.18",
+  "version": "2.2.19",
   "contract_versions": {
     "toolchain": "node24",
     "release_schema": 4,
@@ -12,13 +12,13 @@
   "source": {
     "repository": "Joey-Tools/codex-review-gate",
     "path": "packages/action",
-    "tree": "29c586575615d947d760064c5da932ed8e23cfaa"
+    "tree": "a9335bf998bf3f817a8d060456369e547b953b48"
   },
   "target": {
     "repository": "JoeyTeng/codex-review-gate-action",
     "ref": "refs/heads/master",
-    "expected_head": "15a15958e78364d17041ed15a4fd876ad0be4eb4",
-    "previous_version": "2.2.17"
+    "expected_head": "88a0865bc018dee73d1625be353b6a0bd31b6d3b",
+    "previous_version": "2.2.18"
   },
   "files": [
     {
@@ -99,53 +99,95 @@
       "sha256": "e8a76bcfe4ac885e70dc96858ab1ac6d2353fda747a9da354daab1bcd2dae582"
     },
     {
-      "path": "decision-table.json",
-      "type": "file",
-      "mode": "100644",
-      "size": 24219,
-      "sha256": "6c04ccf20e5033639c2ba88931ea10ba7b6577189f91f6eaeea9b2792892b8a7"
-    },
-    {
       "path": "package.json",
       "type": "file",
       "mode": "100644",
-      "size": 482,
-      "sha256": "66755c6b5902d19444bcde05a7625f52b128968801ba6d66bb706e8eb61f969c"
+      "size": 818,
+      "sha256": "8f3e777b1f3b1ba9e15928766a6eac7686de9c8032ab6c80e95f2cd391fb4a1a"
     },
     {
-      "path": "producer-receipt.schema.json",
+      "path": "src/codex-templates.mjs",
       "type": "file",
       "mode": "100644",
-      "size": 5988,
-      "sha256": "89decfcabeeab817a975b1118498375c4eafe730b35e2cb9aa5c4abde6637b77"
+      "size": 15729,
+      "sha256": "7d8640ab002b9e87d09e5dab9cd9ff86e8879bb4ac50838997cd9eb3b8a52ee6"
     },
     {
       "path": "src/core.mjs",
       "type": "file",
       "mode": "100644",
-      "size": 90829,
-      "sha256": "08479491b0c9865843e44998cb17b1b0fabb3eb75f289021026f4c5a7691e67f"
+      "size": 28994,
+      "sha256": "9152267c285b923b1bea0e95df9f56a6fdd763208624dd8500ee284229681f68"
     },
     {
-      "path": "src/evidence-budget.mjs",
+      "path": "src/v2-common.mjs",
       "type": "file",
       "mode": "100644",
-      "size": 5703,
-      "sha256": "39130aaf563e8dd6fe6da59def40a665f08429623b0a518ddea87f9be90d2218"
+      "size": 5857,
+      "sha256": "314b69f4b97d642a3d7fc486a45fd8ac22a17c1de5ff2c4d61f91747e68398b3"
     },
     {
-      "path": "src/gate.mjs",
+      "path": "src/v2-controller.mjs",
       "type": "file",
       "mode": "100644",
-      "size": 148166,
-      "sha256": "a5bfd2ced0290bc68d88c9a042b33ece182d57704b90576f9452478bd798846c"
+      "size": 73223,
+      "sha256": "1e21c5182cf113e7b21e2e348b3d03a57b78e8ea3718e96e290abc505951bd6e"
+    },
+    {
+      "path": "src/v2-evidence-reducer.mjs",
+      "type": "file",
+      "mode": "100644",
+      "size": 72414,
+      "sha256": "e5d878e5494ed68ca1b48f4b3856432751dfa2aea76365e74d4cba1cb37f71a5"
+    },
+    {
+      "path": "src/v2-github-client.mjs",
+      "type": "file",
+      "mode": "100644",
+      "size": 16098,
+      "sha256": "5af35c17617d6dfd10cd3ec8fd81b2dd74058a0d8f2a5a83c2b71f175782ab92"
+    },
+    {
+      "path": "src/v2-history-latch.mjs",
+      "type": "file",
+      "mode": "100644",
+      "size": 62363,
+      "sha256": "3d93eee6aed93643e9ffdc2201f7c496e109177c3b6be55c88a835ae7bd60684"
+    },
+    {
+      "path": "src/v2-native-completion.mjs",
+      "type": "file",
+      "mode": "100644",
+      "size": 11730,
+      "sha256": "818ade35e1cb5a2d82ceb4714feea7c22bc6d2bb0cd9f239737c278fd2bdf1e2"
+    },
+    {
+      "path": "src/v2-reporting.mjs",
+      "type": "file",
+      "mode": "100644",
+      "size": 38843,
+      "sha256": "9d9e66ddc8a41ca4d870f7659c79c5eb1417fcb4da336994997ca2a6d37b0b27"
+    },
+    {
+      "path": "src/v2-request-protocol.mjs",
+      "type": "file",
+      "mode": "100644",
+      "size": 36379,
+      "sha256": "cf25044ea238d04f2e437fef6896aaa18896327ebc99aeafa74dae975faf6e9a"
+    },
+    {
+      "path": "src/v2-security-lane.mjs",
+      "type": "file",
+      "mode": "100644",
+      "size": 9792,
+      "sha256": "03dc8d7677b14d9ca733ee599211a2a52f173f2ec3dffb5ece78b2c19a09f30c"
     },
     {
       "path": "src/v2/gate-runtime.mjs",
       "type": "file",
       "mode": "100644",
-      "size": 410939,
-      "sha256": "e68ffe087bcb3923c38e5643a76eeea21d78a788cd2bbbb0a7cc22ebdf497aa2"
+      "size": 97319,
+      "sha256": "c6b6b297638769fbf47564fac6de32825f61c85a8ad7b1275cc8fd385451a9f0"
     }
   ],
   "entrypoint": {
