@@ -48,10 +48,18 @@ superseded_by:
     current-head clean recovery.
   - `packages/action/src/v2-controller.mjs`: completion reporting, verifier run
     inventory/reruns, and `begin-review` automatic request orchestration.
-- Legacy `packages/action/src/gate.mjs` and `.github/workflows/state-machine.yml`
-  are retained untouched in this slice until the repository ruleset switches
-  away from `Review gate state machine`.
-- No behavioral or public ABI changes are intended.
+- Retired legacy v1 runtime, schemas, tests, and workflow after the repository
+  `PR must pass CI` ruleset switched from `Review gate state machine` to the
+  unified `CI gate` check:
+  - Removed `packages/action/src/gate.mjs`, `packages/action/src/evidence-budget.mjs`,
+    `packages/action/producer-receipt.schema.json`, `packages/action/decision-table.json`,
+    `.github/workflows/state-machine.yml`, `test/gate-runner.test.mjs`,
+    `test/producer-receipt.test.mjs`, `test/evidence-budget.test.mjs`, and
+    `test/support/fake-github-fetch.mjs`.
+  - Pruned `packages/action/src/core.mjs` (2,520 → 1,020 lines) and
+    `test/core.test.mjs` (5,017 → 2,336 lines) to retain only the v2 Codex
+    artifact/grammar parsers and their tests.
+- No v2 behavioral or public ABI changes are intended.
 
 ## Validation
 

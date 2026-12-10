@@ -38,7 +38,6 @@ const sourceLegacyBridgePath = join(
   ".github/workflows/codex-review-gate-legacy-bridge.yml",
 );
 const sourceCodeownersPath = join(repoRoot, ".github/CODEOWNERS");
-const sourceStateMachinePath = join(repoRoot, ".github/workflows/state-machine.yml");
 const sourceWorkflowDirectory = join(repoRoot, ".github/workflows");
 const templateConsumerPath = join(
   repoRoot,
@@ -122,7 +121,6 @@ const action = readFileSync(actionPath, "utf8");
 const sourceConsumer = readFileSync(sourceConsumerPath, "utf8");
 const sourceController = readFileSync(sourceControllerPath, "utf8");
 const sourceCodeowners = readFileSync(sourceCodeownersPath, "utf8");
-const sourceStateMachine = readFileSync(sourceStateMachinePath, "utf8");
 const templateConsumer = readFileSync(templateConsumerPath, "utf8");
 const templateController = readFileSync(templateControllerPath, "utf8");
 const templateLegacyBridge = readFileSync(templateLegacyBridgePath, "utf8");
@@ -246,16 +244,6 @@ test("source self-installation matches canonical v2 assets after its temporary v
         warning.kind === "unrelated-workflow-write",
     ),
   );
-});
-
-test("source state-machine check names have a static non-reserved prefix", () => {
-  assert.match(
-    sourceStateMachine,
-    /^    name: Review gate state machine\$\{\{ matrix\.check-suffix \}\}$/mu,
-  );
-  assert.match(sourceStateMachine, /^            check-suffix: ""$/mu);
-  assert.match(sourceStateMachine, /^            check-suffix: " Node\.js 24"$/mu);
-  assert.deepEqual(workflowSingleProducerPolicyViolations(sourceStateMachine), []);
 });
 
 test("automatic runner admission separates read-only PR verification from verifier completions", () => {
