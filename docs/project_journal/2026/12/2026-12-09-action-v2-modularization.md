@@ -1,11 +1,11 @@
 ---
 id: 20261209-action-v2-modularization
 title: Modularize Action Templates, Security Lane, Reporting, and Client Helpers
-status: active
+status: completed
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-10
 branch: wip/refactor-action-v2-modules
-pr:
+pr: https://github.com/Joey-Tools/codex-review-gate/pull/164
 supersedes: []
 superseded_by:
 ---
@@ -65,5 +65,16 @@ superseded_by:
 
 - Local Node.js 24.15.0: `npm run check`, core/v2/provenance/security/shard
   test suites, and `git diff --check`.
-- Release publication remains a separate version-only release-intent PR after
-  implementation CI and Codex review pass.
+- Both Node.js 20 and 24 CI matrices, unified `CI gate`, and
+  `codex/github-review-gate` passed across PRs #160, #161, #162, #163, #164,
+  and #165, and master-push CI passed on
+  `eb7fcba08ff373812363bbbaf33c7d98f6def7ac`.
+
+## Release Intent
+
+- The stable 2.2.19 intent packages the modularized, v1-free Action subtree
+  with the verified v2.2.18 public parent
+  `88a0865bc018dee73d1625be353b6a0bd31b6d3b`. The manifest, package version,
+  and workstream journal files are the only changes in this intent.
+- Both `release-intent` CI and the staged publisher validate and smoke-test
+  the exact packaged tarball before `marketplace-production` human approval.

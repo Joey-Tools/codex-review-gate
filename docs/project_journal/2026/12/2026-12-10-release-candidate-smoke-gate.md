@@ -1,11 +1,11 @@
 ---
 id: 20261210-release-candidate-smoke-gate
 title: Add Packaged Action Candidate Smoke Gate to Release and CI Pipelines
-status: active
+status: completed
 created: 2026-12-10
 updated: 2026-12-10
 branch: wip/release-candidate-smoke-gate
-pr:
+pr: https://github.com/Joey-Tools/codex-review-gate/pull/165
 supersedes: []
 superseded_by:
 ---
