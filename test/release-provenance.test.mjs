@@ -1885,6 +1885,47 @@ test("push admission rejects a two-commit landing that changes publisher control
   }), /recovery_code=publisher-control-landing/u);
 });
 
+test("smoke-test helper is treated as a protected publisher control path across admission and live drift", (t) => {
+  const state = releaseFixture(t);
+  write(join(state.repo, "scripts", "smoke-test-action-candidate.mjs"), "// altered smoke gate\n");
+  const liveMaster = commit(state.repo, "Modify candidate smoke gate");
+  const publicationPlan = createPublicationPlan({
+    repo: state.repo,
+    sourceRef: state.sourceCommit,
+    controlRef: state.sourceCommit,
+    liveMasterRef: liveMaster,
+    candidateDir: state.candidateDir,
+  });
+  assert.equal(publicationPlan.write_eligible, false);
+  assert.equal(publicationPlan.recovery_code, "publisher-control-drift");
+
+  const coChangeState = releaseFixture(t);
+  write(join(coChangeState.repo, "scripts", "smoke-test-action-candidate.mjs"), "// weakened smoke gate\n");
+  writeJson(join(coChangeState.repo, "packages", "action", "package.json"), {
+    name: "codex-review-gate-action",
+    version: "2.0.1",
+    type: "module",
+    repository: {
+      type: "git",
+      url: "git+https://github.com/JoeyTeng/codex-review-gate-action.git",
+    },
+  });
+  const coTree = git(coChangeState.repo, ["rev-parse", `${coChangeState.sourceCommit}:packages/action`]);
+  writeJson(join(coChangeState.repo, "release-manifest.json"), manifest({
+    version: "2.0.1",
+    tree: coTree,
+    files: payloadInventory(coChangeState.repo, coChangeState.sourceCommit),
+    expectedHead: coChangeState.targetHead,
+  }));
+  const coChangeCommit = commit(coChangeState.repo, "Co-change release intent and smoke gate");
+  assert.throws(() => createReleasePlan({
+    repo: coChangeState.repo,
+    sourceRef: coChangeCommit,
+    controlRef: coChangeCommit,
+    admissionBeforeRef: coChangeState.sourceCommit,
+  }), /recovery_code=publisher-control-landing/u);
+});
+
 test("push admission rejects a rebase-style range whose event.before is not an ancestor", (t) => {
   const state = releaseFixture(t);
   const sourceParent = git(state.repo, ["rev-parse", `${state.sourceCommit}^`]);
