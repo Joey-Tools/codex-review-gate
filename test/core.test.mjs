@@ -138,6 +138,23 @@ function pr215OfficialCodexDisclosure() {
   ].join("\n");
 }
 
+function officialCodexDisclosureWithoutCallToAction() {
+  return [
+    "<details> <summary>ℹ️ About Codex in GitHub</summary>",
+    "<br/>",
+    "",
+    "[Your team has set up Codex to review pull requests in this repo](https://chatgpt.com/codex/cloud/settings/general). Reviews are triggered when you",
+    "- Open a pull request for review",
+    "- Mark a draft as ready",
+    '- Comment "@codex review".',
+    "",
+    "If Codex has suggestions, it will comment; otherwise it will react with 👍.",
+    "",
+    "",
+    "</details>",
+  ].join("\n");
+}
+
 function parseCleanIssueCommentFirstLine(firstLine, { disclosure = false } = {}) {
   const lines = [
     firstLine,
@@ -515,6 +532,21 @@ test("recognizes only the opt-in closed Codex provider service-failure grammar",
     reason: "recognized Codex provider service failure",
   });
 
+  const withoutCtaFailure = parseCodexIssueCommentArtifact(
+    liveCodexIssueComment(
+      body.replace(
+        officialCodexDisclosure(),
+        officialCodexDisclosureWithoutCallToAction(),
+      ),
+    ),
+    {
+      owner: "owner",
+      repo: "repo",
+      allowKnownServiceFailure: true,
+    },
+  );
+  assert.equal(withoutCtaFailure.kind, "provider-failure");
+
   const rejected = [
     ["missing disclosure", body.slice(0, body.indexOf("\n\n<details>"))],
     ["unknown error prose", body.replace("Unknown error", "Unknown error: 503")],
@@ -795,6 +827,12 @@ test("accepts the PR 215 Codex disclosure and explicit whitespace variants", () 
   const commitMarker = "**Reviewed commit:** `4acd56e77a`";
   const variants = [
     pr215OfficialCodexDisclosure(),
+    officialCodexDisclosureWithoutCallToAction(),
+    officialCodexDisclosureWithoutCallToAction()
+      .replace(
+        "[Your team has set up Codex to review pull requests in this repo](https://chatgpt.com/codex/cloud/settings/general). Reviews are triggered when you",
+        "Codex has been enabled to automatically review pull requests in this repo. Reviews are triggered when you",
+      ),
     pr215OfficialCodexDisclosure()
       .replace("<details> <summary>ℹ️ About Codex in GitHub</summary>", "<details>\n  <summary>About Codex in GitHub</summary>")
       .replace("<br/>", "<br />")
@@ -828,6 +866,38 @@ test("accepts the PR 215 Codex disclosure and explicit whitespace variants", () 
       commitRefLength: 10,
     });
   }
+  for (const [tagline, commitRef] of [
+    ["You're on a roll.", "1254eb63e7"],
+    [":rocket:", "1254eb63e7"],
+  ]) {
+    const artifact = parseCodexIssueCommentArtifact(
+      liveCodexIssueComment(
+        codexReviewReceiptEnvelope([
+          `Codex Review: Didn't find any major issues. ${tagline}`,
+          "",
+          `**Reviewed commit:** \`${commitRef}\``,
+          "",
+          officialCodexDisclosureWithoutCallToAction(),
+        ].join("\n")),
+      ),
+      {
+        owner: "owner",
+        repo: "repo",
+        allowShortCommitRefs: true,
+        allowKnownReceiptEnvelope: true,
+        allowBoundaryComments: true,
+      },
+    );
+    assert.equal(artifact.kind, "clean", tagline);
+    assert.equal(artifact.commitRef, commitRef, tagline);
+    assert.deepEqual(artifact.parseDiagnostics, {
+      profile: "top-level-clean-issue-comment-v2",
+      stage: "complete",
+      reasonCode: "accepted",
+      disclosureProfile: "official-codex-disclosure-v1",
+      commitRefLength: 10,
+    }, tagline);
+  }
 });
 
 test("rejects quoted, fenced, duplicated, open, or extended Codex disclosures", () => {
@@ -838,6 +908,7 @@ test("rejects quoted, fenced, duplicated, open, or extended Codex disclosures", 
     "",
   ];
   const footer = pr215OfficialCodexDisclosure();
+  const shortFooter = officialCodexDisclosureWithoutCallToAction();
   const malformedFooters = [
     "> " + footer.replace(/\n/g, "\n> "),
     ["```html", footer, "```"].join("\n"),
@@ -847,6 +918,12 @@ test("rejects quoted, fenced, duplicated, open, or extended Codex disclosures", 
     footer.replace("<summary>ℹ️ About Codex in GitHub</summary>", "<summary>ℹ️ About Codex in GitHub</summary>\n<summary>About Codex in GitHub</summary>"),
     footer.replace("</details>", "</details>\nPlease fix this."),
     footer.replace("Try commenting", "Please fix this. Try commenting"),
+    shortFooter.replace(
+      "If Codex has suggestions, it will comment; otherwise it will react with 👍.\n",
+      "",
+    ),
+    shortFooter.replace("</details>", "Unexpected trailing note.\n</details>"),
+    shortFooter.replace("</details>", "</details>\nUnexpected trailing note."),
   ];
 
   for (const badFooter of malformedFooters) {
@@ -1125,6 +1202,13 @@ test("v2 hashless-clean recovery provenance is opt-in and requires closed remain
   assert.equal(noFooter.kind, "malformed");
   assert.equal(
     noFooter.recoveryProvenance,
+    "codex-v2-hashless-clean-closed-grammar-v1",
+  );
+
+  const shortFooter = parse([lead, "", officialCodexDisclosureWithoutCallToAction()].join("\n"));
+  assert.equal(shortFooter.kind, "malformed");
+  assert.equal(
+    shortFooter.recoveryProvenance,
     "codex-v2-hashless-clean-closed-grammar-v1",
   );
 
@@ -1595,6 +1679,17 @@ test("recognizes only the closed official inline-parent review wrapper", () => {
     }),
     true,
     "the inline-parent wrapper accepts the already-closed PR 215 disclosure variant",
+  );
+  assert.equal(
+    codexInlineParentReviewBodyHasClosedGrammar({
+      ...review,
+      body: officialInlineParentReviewBody(
+        undefined,
+        officialCodexDisclosureWithoutCallToAction(),
+      ),
+    }),
+    true,
+    "the inline-parent wrapper accepts the closed disclosure without the trailing call-to-action line",
   );
 
   const pr215Disclosure = pr215OfficialCodexDisclosure();

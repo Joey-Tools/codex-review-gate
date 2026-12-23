@@ -357,7 +357,7 @@ reducer 只消费符合条件的 Codex top-level issue comments 和 PR review bo
 exact-head `COMMENTED` inline-parent review 可作为 non-inline terminal-clean receipt；
 runtime 仍只观察 immutable parent review，不从它的 child/thread 推导 receipt authority。
 parent 的 informational disclosure 复用 clean issue comment 的同一份 closed structural
-grammar，包括已观察到的 team-settings setup link 和较短 call to action。展示空白与这些
+grammar，包括已观察到的 team-settings setup link 和可选的已知 call to action。展示空白与这些
 已知文案变体不会把历史 inline-parent wrapper 误判为 malformed finding。未知正文、额外
 finding 或链接、commit reference 不匹配、provider provenance 无效仍然阻塞；历史 parent
 不能提供 primary current-head clean authority。Action 不查询 review threads，也不发现 effective

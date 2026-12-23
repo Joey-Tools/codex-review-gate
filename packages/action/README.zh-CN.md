@@ -307,8 +307,8 @@ server-side merge guard；该条件涵盖所有 inline conversations。
 无歧义地解析到当前完整 head，并满足原有请求和 snapshot 条件。
 
 可选说明段只能是尾部一个闭合的 `<details>`，包含一个 `About Codex in GitHub`
-summary。启用介绍、触发方式、reaction 和其他功能介绍分别识别，因此支持的旧、新
-介绍文案、链接形式及无害空白变化不再要求整段逐字匹配。未知正文、嵌套或未闭合
+summary。启用介绍、触发方式、reaction 和可选的尾随其他功能介绍分别识别，因此支持的旧、新
+介绍文案、链接形式、省略尾随功能介绍行的说明段及无害空白变化不再要求整段逐字匹配。未知正文、嵌套或未闭合
 结构、重复 summary、额外尾文仍不能放行。finding 格式信号扫描投影后的正文，包括说明段。
 此文法只用于顶层 clean issue comment，不放宽共享的 inline-parent review receipt 文法。
 
