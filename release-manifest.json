@@ -1,7 +1,7 @@
 {
   "$schema": "urn:joey-tools:codex-review-gate:release-manifest:4",
   "schema_version": 4,
-  "version": "2.2.19",
+  "version": "2.2.20",
   "contract_versions": {
     "toolchain": "node24",
     "release_schema": 4,
@@ -12,13 +12,13 @@
   "source": {
     "repository": "Joey-Tools/codex-review-gate",
     "path": "packages/action",
-    "tree": "a9335bf998bf3f817a8d060456369e547b953b48"
+    "tree": "c6f9cfa61bb5aceb76eba3612fd6406c923a561c"
   },
   "target": {
     "repository": "JoeyTeng/codex-review-gate-action",
     "ref": "refs/heads/master",
-    "expected_head": "88a0865bc018dee73d1625be353b6a0bd31b6d3b",
-    "previous_version": "2.2.18"
+    "expected_head": "056ae5fe82c9da0a0ffefe495e6eb572b575f21a",
+    "previous_version": "2.2.19"
   },
   "files": [
     {
@@ -39,15 +39,15 @@
       "path": "DESIGN.md",
       "type": "file",
       "mode": "100644",
-      "size": 69605,
-      "sha256": "fdee34855b954b4e0a70c857b043d94e1f4ce7e613782233573cdb84b94fb822"
+      "size": 69612,
+      "sha256": "d19cdd2de394d106a2895f972f323882f68d120cd0089b62f4b487530ab917ea"
     },
     {
       "path": "DESIGN.zh-CN.md",
       "type": "file",
       "mode": "100644",
-      "size": 66935,
-      "sha256": "db8e350112937bdf9b1e470a2f386b1797a5f3089088f99570603c2b46540f39"
+      "size": 66944,
+      "sha256": "9d7d3e7d07a0a7d675b93a1f612e919a0b1c0837d30194cf0e95bac34bc98647"
     },
     {
       "path": "EULA.md",
@@ -67,15 +67,15 @@
       "path": "README.md",
       "type": "file",
       "mode": "100644",
-      "size": 68242,
-      "sha256": "26ff9185f35aaf0f0614c43a0973900ce606412b41dffabd1efada8de5f2b674"
+      "size": 68307,
+      "sha256": "df907292c0d1998a3aded7d6b78da8d923a3a0cb096f92a920046151f5f20622"
     },
     {
       "path": "README.zh-CN.md",
       "type": "file",
       "mode": "100644",
-      "size": 61147,
-      "sha256": "47e2acdedae1991bc7a9eaed7e1067b9323f081d68900c2972ac376b1478ef90"
+      "size": 61204,
+      "sha256": "7b17ec407590d32cc62dee0e15e47983382c26389676ebe8424acdec4f882246"
     },
     {
       "path": "SECURITY.md",
@@ -103,14 +103,14 @@
       "type": "file",
       "mode": "100644",
       "size": 818,
-      "sha256": "8f3e777b1f3b1ba9e15928766a6eac7686de9c8032ab6c80e95f2cd391fb4a1a"
+      "sha256": "58843cfff5515882ac121b4fc50865056efb13e1b25d42966fce1cd9ec853560"
     },
     {
       "path": "src/codex-templates.mjs",
       "type": "file",
       "mode": "100644",
-      "size": 15729,
-      "sha256": "7d8640ab002b9e87d09e5dab9cd9ff86e8879bb4ac50838997cd9eb3b8a52ee6"
+      "size": 15904,
+      "sha256": "04b498e0443f046fd1299fc86011cf2a4a733c22fbbc7d7e5d1fc62d3cf9a863"
     },
     {
       "path": "src/core.mjs",
