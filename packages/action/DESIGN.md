@@ -438,7 +438,7 @@ terminal receipt only when its fixed grammar and native commit binding verify;
 it is treated as a clean non-inline parent payload. The parent's informational
 disclosure uses the same closed structural grammar as
 clean issue comments, including the observed team-settings setup link and
-shorter call to action. Presentation whitespace and these known wording
+optional known call to action. Presentation whitespace and these known wording
 variants do not turn historical inline-parent wrappers into malformed findings.
 Unknown prose, extra findings or links, mismatched commit references, and
 invalid provider provenance remain blocking evidence; a historical parent

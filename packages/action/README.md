@@ -452,9 +452,10 @@ rules.
 
 The optional trailing disclosure has one closed `<details>` block and one
 `About Codex in GitHub` summary. Its supported setup, trigger, reaction, and
-call-to-action blocks are parsed separately, so supported old/new introduction
-and link forms and harmless whitespace changes do not require a whole-footer
-byte match. Unknown prose, nested or unclosed blocks, duplicate summaries,
+optional trailing call-to-action blocks are parsed separately, so supported
+old/new introduction and link forms, disclosures omitting the call-to-action
+line, and harmless whitespace changes do not require a whole-footer byte match.
+Unknown prose, nested or unclosed blocks, duplicate summaries,
 or extra trailing payload remain inconclusive. Finding-formatted content is
 checked across the projected body, including the disclosure. This profile is
 specific to top-level clean issue comments. Native inline-parent reviews use

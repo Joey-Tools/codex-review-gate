@@ -300,26 +300,39 @@ test("resolved review threads are also reported as not read, not as a verified z
 });
 
 test("trusted current-head clean with the official About footer remains gate authority", async (context) => {
-  const clean = cleanIssueComment(HEAD, {
-    body: [
+  for (const [suffix, bodyLines] of [
+    ["with-cta", [
       "Codex Review: Didn't find any major issues.",
       "",
       `**Reviewed commit:** \`${HEAD}\``,
       "",
       ...officialCodexAboutFooter(),
-    ].join("\n"),
-  });
-  const github = createGitHubMock({
-    issueComments: [workflowRequest(), officialReviewSummaryComment(), clean],
-  });
-  const environment = runtimeEnvironment(context, {
-    suffix: "clean-with-official-about-footer",
-  });
-  const { result } = await runGate(environment, github);
+    ]],
+    ["without-cta", [
+      CODEX_REVIEW_RECEIPT_ENVELOPE_V1,
+      "",
+      "Codex Review: Didn't find any major issues. You're on a roll.",
+      "",
+      `**Reviewed commit:** \`${HEAD.slice(0, 10)}\``,
+      "",
+      ...officialCodexAboutFooter({ includeCallToAction: false }),
+    ]],
+  ]) {
+    const clean = cleanIssueComment(HEAD, {
+      body: bodyLines.join("\n"),
+    });
+    const github = createGitHubMock({
+      issueComments: [workflowRequest(), officialReviewSummaryComment(), clean],
+    });
+    const environment = runtimeEnvironment(context, {
+      suffix: `clean-with-official-about-footer-${suffix}`,
+    });
+    const { result } = await runGate(environment, github);
 
-  assert.equal(result.report.executionHealth, "healthy");
-  assert.equal(result.report.gateOutcome, "success", result.report.reason);
-  assert.deepEqual(result.report.carrierDiagnostics, []);
+    assert.equal(result.report.executionHealth, "healthy", suffix);
+    assert.equal(result.report.gateOutcome, "success", `${suffix}: ${result.report.reason}`);
+    assert.deepEqual(result.report.carrierDiagnostics, [], suffix);
+  }
 });
 
 test("v2 opts into one exact receipt envelope across stable current-head snapshots", async (context) => {

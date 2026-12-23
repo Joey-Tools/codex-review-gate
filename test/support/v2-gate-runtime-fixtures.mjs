@@ -111,7 +111,7 @@ export function cleanIssueComment(commitRef = HEAD, overrides = {}) {
   };
 }
 
-export function officialCodexAboutFooter() {
+export function officialCodexAboutFooter({ includeCallToAction = true } = {}) {
   return [
     "<details> <summary>ℹ️ About Codex in GitHub</summary>",
     "<br/>",
@@ -120,7 +120,9 @@ export function officialCodexAboutFooter() {
     "- Mark a draft as ready",
     '- Comment "@codex review".',
     "If Codex has suggestions, it will comment; otherwise it will react with 👍.",
-    'Codex can also answer questions or update the PR. Try commenting "@codex address that feedback".',
+    ...(includeCallToAction
+      ? ['Codex can also answer questions or update the PR. Try commenting "@codex address that feedback".']
+      : ["", ""]),
     "</details>",
   ];
 }

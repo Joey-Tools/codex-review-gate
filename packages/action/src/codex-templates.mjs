@@ -13,7 +13,7 @@ const DISCLOSURE_ALLOWED_TAGS = new Set([
 const CODE_REVIEW_DISCLOSURE_TEMPLATE = Object.freeze({
   summaryPattern:
     /^<summary>[ \t]*(?:ℹ(?:️)?[ \t]*)?About Codex in GitHub[ \t]*<\/summary>(?:[ \t]*<br[ \t]*\/?>)?$/u,
-  expectedLineCount: 6,
+  expectedLineCounts: new Set([5, 6]),
   validateLines(content) {
     const setupLines = new Set([
       "Codex has been enabled to automatically review pull requests in this repo. Reviews are triggered when you",
@@ -29,7 +29,7 @@ const CODE_REVIEW_DISCLOSURE_TEMPLATE = Object.freeze({
       content[2] === "- Mark a draft as ready" &&
       content[3] === '- Comment "@codex review".' &&
       content[4] === "If Codex has suggestions, it will comment; otherwise it will react with 👍." &&
-      callToActionLines.has(content[5])
+      (content.length === 5 || callToActionLines.has(content[5]))
     );
   },
 });
@@ -325,9 +325,12 @@ export function disclosureMatchesClosedTemplate(value, template) {
   const content = block
     .slice(contentStart, -1)
     .filter((line) => line !== "");
+  const lineCountMatches = template.expectedLineCounts
+    ? template.expectedLineCounts.has(content.length)
+    : content.length === template.expectedLineCount;
   if (
     content.some((line) => line.startsWith(">") || /^(?:`{3,}|~{3,})/.test(line)) ||
-    content.length !== template.expectedLineCount
+    !lineCountMatches
   ) {
     return false;
   }
